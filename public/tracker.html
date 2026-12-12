@@ -442,6 +442,39 @@
     </div>
   </div>
 
+  <!-- Full-Screen Location Permission Gate -->
+  <div class="location-gate-backdrop hidden" id="locationPermissionGate" role="dialog" aria-modal="true" aria-labelledby="locationGateTitle">
+    <div class="location-gate-card page-enter">
+      <div class="location-gate-visual" aria-hidden="true">
+        <span class="location-gate-pulse ring-1"></span>
+        <span class="location-gate-pulse ring-2"></span>
+        <div class="location-gate-pin">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
+            <circle cx="12" cy="9.5" r="2.6"/>
+          </svg>
+        </div>
+      </div>
+      <div class="location-gate-badge">GPS Access Required</div>
+      <h2 id="locationGateTitle">Allow Location to Continue</h2>
+      <p class="location-gate-desc" id="locationGateDesc">
+        GeoTimeline needs your live device GPS location to track your exact coordinates, street area, and real-time map route.
+      </p>
+      <div class="location-gate-steps hidden" id="locationGateBlockedHelp">
+        <strong>How to enable location access:</strong>
+        <ul>
+          <li>Tap the <strong>Lock / Settings</strong> icon in your browser bar and set <strong>Location → Allow</strong>.</li>
+          <li>Turn on <strong>Location / GPS</strong> in your phone quick settings.</li>
+          <li>Then tap <strong>Allow Location Access</strong> below.</li>
+        </ul>
+      </div>
+      <button type="button" class="btn-gate-allow" id="btnAllowLocationGate">
+        <span>Allow Location Access</span>
+      </button>
+      <p class="location-gate-note">Tracker access stays locked until live location permission is granted.</p>
+    </div>
+  </div>
+
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""

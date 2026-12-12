@@ -55,12 +55,30 @@
         <button class="btn btn-sm btn-all-days" id="adminAllDays">All</button>
       </div>
 
-      <div class="menu-actions">
-        <button class="btn btn-sm btn-primary" id="btnShowAllUsers">All Users</button>
-        <button type="button" class="btn btn-sm btn-install" id="btnAdminExportMenu">⬇ Export</button>
-        <a class="btn btn-sm btn-ghost" href="/tracker">← Tracker</a>
-        <button class="btn btn-sm btn-ghost" id="adminThemeToggle">☀ Light</button>
-        <button class="btn btn-sm btn-danger hidden" id="btnAdminLogout">Logout</button>
+      <div class="admin-menu-wrap">
+        <button
+          type="button"
+          class="admin-menu-toggle"
+          id="adminMenuToggle"
+          aria-label="Toggle console menu"
+          aria-expanded="false"
+          aria-controls="adminMenuDropdown"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+
+        <nav class="admin-menu-dropdown" id="adminMenuDropdown" aria-label="Console actions">
+          <button class="btn btn-sm btn-primary" id="btnShowAllUsers">All Users</button>
+          <button type="button" class="btn btn-sm btn-install" id="btnAdminExportMenu">⬇ Export</button>
+          <a class="btn btn-sm btn-ghost" href="/tracker">← Tracker</a>
+          <button class="btn btn-sm btn-ghost" id="adminThemeToggle">☀ Light</button>
+          <button class="btn btn-sm btn-danger hidden" id="btnAdminLogout">Logout</button>
+        </nav>
       </div>
     </header>
 

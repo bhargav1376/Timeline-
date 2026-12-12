@@ -104,6 +104,12 @@ export function initBackgroundResilience({ getLatestPoint, onResumeTick } = {}) 
 
   acquireWakeLock();
 
+  const onUserActivation = () => {
+    acquireWakeLock();
+  };
+  window.addEventListener('pointerdown', onUserActivation, { passive: true });
+  window.addEventListener('keydown', onUserActivation, { passive: true });
+
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.ready
       .then((reg) => {
@@ -122,16 +128,23 @@ export function initBackgroundResilience({ getLatestPoint, onResumeTick } = {}) 
     });
   }
 
+  const triggerResume = () => {
+    acquireWakeLock();
+    flushPendingPoints();
+    if (typeof onResumeTick === 'function') onResumeTick();
+  };
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      acquireWakeLock();
-      flushPendingPoints();
-      if (typeof onResumeTick === 'function') onResumeTick();
+      triggerResume();
     } else if (typeof getLatestPoint === 'function') {
       const pt = getLatestPoint();
       if (pt) sendBeaconPoint(pt);
     }
   });
+
+  window.addEventListener('pageshow', triggerResume);
+  window.addEventListener('focus', triggerResume);
 
   window.addEventListener('pagehide', () => {
     if (typeof getLatestPoint === 'function') {
@@ -140,10 +153,7 @@ export function initBackgroundResilience({ getLatestPoint, onResumeTick } = {}) 
     }
   });
 
-  window.addEventListener('online', () => {
-    flushPendingPoints();
-    if (typeof onResumeTick === 'function') onResumeTick();
-  });
+  window.addEventListener('online', triggerResume);
 
   flushPendingPoints();
 }

@@ -1041,6 +1041,22 @@ function bindEvents() {
       loadSelectedUserTimeline(true);
     }
   });
+  const setAdminMenuOpen = (open) => {
+    const toggle = el('adminMenuToggle');
+    const menu = el('adminMenuDropdown');
+    if (menu) menu.classList.toggle('is-open', open);
+    if (toggle) toggle.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+
+  el('adminMenuToggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setAdminMenuOpen(!el('adminMenuDropdown')?.classList.contains('is-open'));
+  });
+
+  el('adminMenuDropdown')?.querySelectorAll('a, button').forEach((item) => {
+    item.addEventListener('click', () => setAdminMenuOpen(false));
+  });
+
   el('adminPrevDay').addEventListener('click', () => shiftDate(-1));
   el('adminNextDay').addEventListener('click', () => shiftDate(1));
   el('adminAllDays').addEventListener('click', () => {
@@ -1064,8 +1080,16 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (state.fullViewMode) closeAdminFullView();
+    if (el('adminMenuDropdown')?.classList.contains('is-open')) setAdminMenuOpen(false);
+    else if (state.fullViewMode) closeAdminFullView();
     else if (state.selectedPointId || state.selectedPinId) clearAdminAllSelections();
+  });
+  document.addEventListener('click', (e) => {
+    const menu = el('adminMenuDropdown');
+    const toggle = el('adminMenuToggle');
+    if (menu?.classList.contains('is-open') && !menu.contains(e.target) && !toggle?.contains(e.target)) {
+      setAdminMenuOpen(false);
+    }
   });
   el('btnAdminLogout').addEventListener('click', logoutAdmin);
 

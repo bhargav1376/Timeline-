@@ -66,7 +66,9 @@ const state = {
   fullViewMode: null,
   theme: 'dark',
   watchId: null,
+  gpsPollTimer: null,
   browserGpsActive: false,
+  locationPermissionState: 'unknown',
   trackingActive: true,
   lastBrowserFix: null,
   livePosition: null,
@@ -864,6 +866,7 @@ async function persistPoint(pointPayload) {
     const resp = await fetch('/api/points', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
       body: JSON.stringify(payload),
     });
     const data = await resp.json();
@@ -886,43 +889,135 @@ async function persistPoint(pointPayload) {
   }
 }
 
+function buildGeoPosFromCoords(position) {
+  const c = position.coords;
+  return {
+    lat: Number(c.latitude.toFixed(7)),
+    lng: Number(c.longitude.toFixed(7)),
+    accuracy: Number.isFinite(c.accuracy) ? Number(c.accuracy.toFixed(1)) : null,
+    altitude: Number.isFinite(c.altitude) ? Number(c.altitude.toFixed(1)) : null,
+    speed: Number.isFinite(c.speed) ? Number(c.speed.toFixed(2)) : null,
+    heading: Number.isFinite(c.heading) ? Number(c.heading.toFixed(1)) : null,
+    timestamp: new Date(position.timestamp || Date.now()).toISOString(),
+  };
+}
+
+function showLocationPermissionGate(mode = 'prompt', detail = '') {
+  const gate = el('locationPermissionGate');
+  const titleEl = el('locationGateTitle');
+  const descEl = el('locationGateDesc');
+  const blockedEl = el('locationGateBlockedHelp');
+  const btn = el('btnAllowLocationGate');
+  if (!gate) return;
+
+  if (mode === 'denied') {
+    if (titleEl) titleEl.textContent = 'Location Permission Blocked';
+    if (descEl) {
+      descEl.textContent =
+        detail || 'Location access is currently blocked or turned off. Enable GPS permission to continue using GeoTimeline.';
+    }
+    blockedEl?.classList.remove('hidden');
+    if (btn) btn.querySelector('span').textContent = 'Retry Location Access';
+  } else {
+    if (titleEl) titleEl.textContent = 'Allow Location to Continue';
+    if (descEl) {
+      descEl.textContent =
+        detail || 'GeoTimeline needs your live device GPS location to track your exact coordinates, street area, and real-time map route.';
+    }
+    blockedEl?.classList.add('hidden');
+    if (btn) btn.querySelector('span').textContent = 'Allow Location Access';
+  }
+  gate.classList.remove('hidden');
+}
+
+function hideLocationPermissionGate() {
+  el('locationPermissionGate')?.classList.add('hidden');
+}
+
+async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = false } = {}) {
+  state.locationPermissionState = 'granted';
+  hideLocationPermissionGate();
+  await updateLiveHud(pos, 'Live GPS', forceAdopt);
+
+  if (centerMap && state.map) {
+    mapSetView(pos.lat, pos.lng, 18);
+  }
+
+  if (!state.trackingActive) return;
+
+  const changed =
+    forceAdopt ||
+    !state.lastBrowserFix ||
+    state.lastBrowserFix.lat !== pos.lat ||
+    state.lastBrowserFix.lng !== pos.lng;
+
+  if (changed) {
+    if (state.livePosition?.altitude) pos.altitude = state.livePosition.altitude;
+    if (state.livePosition?.address) pos.address = state.livePosition.address;
+    await persistPoint({ ...pos, source: 'gps' });
+    state.lastBrowserFix = pos;
+    await loadTimeline(false);
+  }
+}
+
+function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGateOnDeny = true } = {}) {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      if (enforceGateOnDeny) {
+        showLocationPermissionGate('denied', 'Browser Geolocation is not supported in this browser.');
+      }
+      resolve(null);
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const pos = buildGeoPosFromCoords(position);
+        await handleIncomingBrowserFix(pos, { centerMap, forceAdopt });
+        resolve(pos);
+      },
+      (err) => {
+        if (err && err.code === 1 && enforceGateOnDeny) {
+          state.locationPermissionState = 'denied';
+          stopSilentBrowserGps();
+          showLocationPermissionGate('denied');
+        }
+        resolve(null);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+    );
+  });
+}
+
 function startSilentBrowserGps() {
   if (!state.trackingActive || !navigator.geolocation || state.browserGpsActive) return;
   state.browserGpsActive = true;
   state.watchId = navigator.geolocation.watchPosition(
     async (position) => {
       if (!state.trackingActive) return;
-      const c = position.coords;
-      const pos = {
-        lat: Number(c.latitude.toFixed(7)),
-        lng: Number(c.longitude.toFixed(7)),
-        accuracy: Number.isFinite(c.accuracy) ? Number(c.accuracy.toFixed(1)) : null,
-        altitude: Number.isFinite(c.altitude) ? Number(c.altitude.toFixed(1)) : null,
-        speed: Number.isFinite(c.speed) ? Number(c.speed.toFixed(2)) : null,
-        heading: Number.isFinite(c.heading) ? Number(c.heading.toFixed(1)) : null,
-        timestamp: new Date(position.timestamp || Date.now()).toISOString(),
-      };
-
-      await updateLiveHud(pos, 'Live GPS');
-
-      const changed =
-        !state.lastBrowserFix ||
-        state.lastBrowserFix.lat !== pos.lat ||
-        state.lastBrowserFix.lng !== pos.lng;
-
-      if (changed) {
-        if (state.livePosition?.altitude) pos.altitude = state.livePosition.altitude;
-        if (state.livePosition?.address) pos.address = state.livePosition.address;
-        await persistPoint({ ...pos, source: 'gps' });
-        state.lastBrowserFix = pos;
-        await loadTimeline(false);
+      const pos = buildGeoPosFromCoords(position);
+      await handleIncomingBrowserFix(pos, {
+        centerMap: !state.hasCenteredInitially,
+        forceAdopt: false,
+      });
+    },
+    (err) => {
+      if (err && err.code === 1) {
+        state.locationPermissionState = 'denied';
+        stopSilentBrowserGps();
+        showLocationPermissionGate('denied');
       }
     },
-    () => {
-      // Backend Windows Location tracker keeps running seamlessly
-    },
-    { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
   );
+
+  if (!state.gpsPollTimer) {
+    state.gpsPollTimer = setInterval(() => {
+      if (state.trackingActive && state.locationPermissionState === 'granted') {
+        captureImmediateGpsFix({ centerMap: false, forceAdopt: false, enforceGateOnDeny: true });
+      }
+    }, 4000);
+  }
 }
 
 // ---------------- Timeline & Pins Rendering ----------------
@@ -1767,7 +1862,40 @@ function bindEvents() {
     state.selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
     updateProfileBadgePreview();
   });
-  el('btnToggleTracking')?.addEventListener('click', toggleTrackingActive);
+  function requestLocationPermissionFromGate() {
+  const btn = el('btnAllowLocationGate');
+  if (!navigator.geolocation) {
+    showLocationPermissionGate('denied', 'Geolocation is unavailable in this browser.');
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.querySelector('span').textContent = 'Locating Your Device…';
+  }
+  navigator.geolocation.getCurrentPosition(
+    async (position) => {
+      const pos = buildGeoPosFromCoords(position);
+      await handleIncomingBrowserFix(pos, { centerMap: true, forceAdopt: true });
+      startSilentBrowserGps();
+      applyTrackingStatusUI();
+      if (btn) btn.disabled = false;
+      showToast('Live location enabled!');
+    },
+    (err) => {
+      if (btn) btn.disabled = false;
+      const msg =
+        err && err.code === 1
+          ? 'Location access was blocked. Allow Location in your browser settings and enable Phone GPS to proceed.'
+          : 'Unable to read GPS signal. Turn on Phone Location / High-Accuracy GPS and tap Retry.';
+      showLocationPermissionGate('denied', msg);
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+  );
+}
+
+el('btnAllowLocationGate')?.addEventListener('click', requestLocationPermissionFromGate);
+
+el('btnToggleTracking')?.addEventListener('click', toggleTrackingActive);
 
   el('btnInstallApp').addEventListener('click', triggerAppInstall);
   el('btnCloseInstallModal').addEventListener('click', () => {
@@ -2079,6 +2207,10 @@ function stopSilentBrowserGps() {
   if (state.watchId !== null && navigator.geolocation) {
     navigator.geolocation.clearWatch(state.watchId);
   }
+  if (state.gpsPollTimer) {
+    clearInterval(state.gpsPollTimer);
+    state.gpsPollTimer = null;
+  }
   state.watchId = null;
   state.browserGpsActive = false;
 }
@@ -2181,21 +2313,53 @@ async function toggleTrackingActive() {
 }
 
 async function tryAutoStartBrowserGps() {
-  if (!state.trackingActive || !navigator.geolocation) return;
-  if (state.profile?.id) {
-    startSilentBrowserGps();
-    applyTrackingStatusUI();
+  if (!navigator.geolocation) {
+    showLocationPermissionGate('denied', 'Browser Geolocation is unavailable in this browser.');
     return;
   }
-  if (!navigator.permissions) return;
-  try {
-    const perm = await navigator.permissions.query({ name: 'geolocation' });
-    if (perm.state === 'granted' && state.trackingActive) {
-      startSilentBrowserGps();
+
+  if (navigator.permissions) {
+    try {
+      const perm = await navigator.permissions.query({ name: 'geolocation' });
+      state.locationPermissionState = perm.state;
+      if (!perm._geoListenerAttached) {
+        perm._geoListenerAttached = true;
+        perm.onchange = async () => {
+          state.locationPermissionState = perm.state;
+          if (perm.state !== 'granted') {
+            stopSilentBrowserGps();
+            showLocationPermissionGate(perm.state === 'denied' ? 'denied' : 'prompt');
+            applyTrackingStatusUI();
+          } else {
+            hideLocationPermissionGate();
+            await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+            startSilentBrowserGps();
+            applyTrackingStatusUI();
+          }
+        };
+      }
+
+      if (perm.state !== 'granted') {
+        showLocationPermissionGate(perm.state === 'denied' ? 'denied' : 'prompt');
+        return;
+      }
+
+      hideLocationPermissionGate();
+      await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+      if (state.trackingActive) startSilentBrowserGps();
       applyTrackingStatusUI();
+      return;
+    } catch {
+      // Fallback when Permissions API cannot query geolocation
     }
-  } catch {
-    // Permissions API unavailable
+  }
+
+  const pos = await captureImmediateGpsFix({ centerMap: true, forceAdopt: true, enforceGateOnDeny: true });
+  if (pos && state.trackingActive) {
+    startSilentBrowserGps();
+    applyTrackingStatusUI();
+  } else if (!pos && state.locationPermissionState !== 'granted') {
+    showLocationPermissionGate('prompt');
   }
 }
 
@@ -2702,9 +2866,9 @@ function initHiddenAdminShortcuts() {
   bindEvents();
   await initMap();
   await syncTrackingStateFromServer();
+  await tryAutoStartBrowserGps();
   await syncServerLatestFix();
   await loadTimeline(false);
-  await tryAutoStartBrowserGps();
 
   setInterval(() => {
     syncServerLatestFix();
@@ -2723,37 +2887,14 @@ function initHiddenAdminShortcuts() {
           }
         : null,
     onResumeTick: () => {
-      if (state.trackingActive && navigator.geolocation && state.profile?.id) {
-        navigator.geolocation.getCurrentPosition(
-          async (position) => {
-            if (!state.trackingActive) return;
-            const c = position.coords;
-            const pos = {
-              lat: Number(c.latitude.toFixed(7)),
-              lng: Number(c.longitude.toFixed(7)),
-              accuracy: Number.isFinite(c.accuracy) ? Number(c.accuracy.toFixed(1)) : null,
-              altitude: Number.isFinite(c.altitude) ? Number(c.altitude.toFixed(1)) : null,
-              speed: Number.isFinite(c.speed) ? Number(c.speed.toFixed(2)) : null,
-              heading: Number.isFinite(c.heading) ? Number(c.heading.toFixed(1)) : null,
-              timestamp: new Date(position.timestamp || Date.now()).toISOString(),
-            };
-            await updateLiveHud(pos, 'Live GPS');
-            if (
-              !state.lastBrowserFix ||
-              state.lastBrowserFix.lat !== pos.lat ||
-              state.lastBrowserFix.lng !== pos.lng
-            ) {
-              await persistPoint({ ...pos, source: 'gps' });
-              state.lastBrowserFix = pos;
-              await loadTimeline(false);
-            }
-          },
-          () => {},
-          { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
-        );
+      syncTrackingStateFromServer();
+      if (state.trackingActive && state.locationPermissionState === 'granted') {
+        captureImmediateGpsFix({ centerMap: false, forceAdopt: true, enforceGateOnDeny: true });
+      } else {
+        tryAutoStartBrowserGps();
       }
       syncServerLatestFix();
-      loadTimeline(true).catch(() => {});
+      loadTimeline(false).catch(() => {});
     },
   });
 })();
