@@ -47,7 +47,23 @@
         </div>
       </div>
 
-      <nav class="landing-nav">
+      <button
+        type="button"
+        class="landing-menu-toggle"
+        id="landingMenuToggle"
+        aria-label="Toggle navigation menu"
+        aria-expanded="false"
+        aria-controls="landingNav"
+      >
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+          stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+
+      <nav class="landing-nav" id="landingNav">
         <a class="btn btn-sm btn-ghost" href="#features">Features</a>
         <a class="btn btn-sm btn-ghost" href="#how-it-works">How It Works</a>
         <a class="btn btn-sm btn-ghost" href="#help">Help</a>

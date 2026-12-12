@@ -70,6 +70,8 @@ function sendJson(res, statusCode, payload) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    Pragma: 'no-cache',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token',
@@ -981,6 +983,7 @@ function createAppHandler(options = {}) {
             userExists,
             deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
             persistent: storage.isPersistentMode(),
+            trackingActive: userIdFilter ? storage.isUserTrackingActive(userIdFilter) : true,
             points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
             pins,
             ...timeline,

@@ -868,6 +868,17 @@ async function persistPoint(pointPayload) {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'Failed to save coordinate');
+    if (data.paused === true) {
+      state.trackingActive = false;
+      try {
+        localStorage.setItem(getTrackingStorageKey(), 'false');
+      } catch {
+        // Ignore storage error
+      }
+      stopSilentBrowserGps();
+      applyTrackingStatusUI();
+      return null;
+    }
     return data.point;
   } catch (err) {
     await queuePendingPoint(payload);
@@ -1003,8 +1014,25 @@ async function loadTimeline(silent = false) {
   const dateParam = state.activeDate || 'all';
   const uid = state.profile?.id || '';
   const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
-  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}`);
+  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}`, {
+    cache: 'no-store',
+  });
   const data = await resp.json();
+
+  if (uid && data.persistent === true && typeof data.trackingActive === 'boolean') {
+    const serverActive = data.trackingActive;
+    try {
+      localStorage.setItem(getTrackingStorageKey(uid), String(serverActive));
+    } catch {
+      // Ignore storage error
+    }
+    if (state.trackingActive !== serverActive) {
+      state.trackingActive = serverActive;
+      if (!serverActive) stopSilentBrowserGps();
+      else await tryAutoStartBrowserGps();
+      applyTrackingStatusUI();
+    }
+  }
 
   if (uid && data.userExists === false) {
     if (data.deleted === true || data.persistent === true) {
@@ -2090,7 +2118,9 @@ async function syncTrackingStateFromServer() {
     // Ignore storage error
   }
   try {
-    const resp = await fetch(`/api/tracking?userId=${encodeURIComponent(userId)}`);
+    const resp = await fetch(`/api/tracking?userId=${encodeURIComponent(userId)}`, {
+      cache: 'no-store',
+    });
     if (resp.ok) {
       const data = await resp.json();
       if (typeof data.active === 'boolean' && (data.persistent !== false || !hasLocalChoice)) {

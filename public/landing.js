@@ -135,20 +135,51 @@ function initInteractive3DStage() {
     }
   });
 
-  // Scroll-reactive 3D motion (moves smoothly up & down as user scrolls)
+  // Scroll-reactive 3D motion (subtle on desktop; zero downward gap on mobile)
   const onScroll = () => {
     const sy = window.scrollY || 0;
     if (header) header.classList.toggle('is-scrolled', sy > 16);
-    const maxShift = Math.min(110, sy * 0.28);
-    scrollShiftY = maxShift;
-    scrollRotZ = Math.sin(sy * 0.008) * 4;
+    const isStacked = window.innerWidth <= 960;
+    scrollShiftY = isStacked ? 0 : Math.min(36, sy * 0.1);
+    scrollRotZ = isStacked ? Math.sin(sy * 0.008) * 2.5 : Math.sin(sy * 0.008) * 4;
     if (!dragging) {
-      baseRotX = Math.min(14, sy * 0.03);
+      baseRotX = isStacked ? Math.min(8, sy * 0.015) : Math.min(12, sy * 0.025);
       applyTransform();
     }
   };
   window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
   onScroll();
+}
+
+function initLandingMobileMenu() {
+  const toggleBtn = el('landingMenuToggle');
+  const nav = el('landingNav');
+  if (!toggleBtn || !nav) return;
+
+  const setOpen = (open) => {
+    nav.classList.toggle('is-open', open);
+    toggleBtn.setAttribute('aria-expanded', String(open));
+  };
+
+  toggleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(!nav.classList.contains('is-open'));
+  });
+
+  nav.querySelectorAll('a, button').forEach((item) => {
+    item.addEventListener('click', () => setOpen(false));
+  });
+
+  document.addEventListener('click', (e) => {
+    if (nav.classList.contains('is-open') && !nav.contains(e.target) && !toggleBtn.contains(e.target)) {
+      setOpen(false);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') setOpen(false);
+  });
 }
 
 async function loadLivePreview() {
@@ -781,6 +812,7 @@ function initLandingDraggableLocate4D() {
   const redirected = await enforceFirstTimeLandingGate();
   if (redirected) return;
   initInteractive3DStage();
+  initLandingMobileMenu();
   initLandingDraggableLocate4D();
   initProfileLaunch();
   initInstall();
