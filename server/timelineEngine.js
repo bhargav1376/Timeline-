@@ -101,6 +101,8 @@ function validatePoint(input) {
       label: typeof input.label === 'string' ? input.label.trim().slice(0, 120) : '',
       category: typeof input.category === 'string' ? input.category.trim().slice(0, 40) : '',
       address: typeof input.address === 'string' ? input.address.trim().slice(0, 240) : '',
+      userId: typeof input.userId === 'string' ? input.userId.trim().slice(0, 80) : '',
+      userName: typeof input.userName === 'string' ? input.userName.trim().slice(0, 80) : '',
     },
   };
 }

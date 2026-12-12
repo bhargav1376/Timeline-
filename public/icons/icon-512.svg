@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="cardGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="50%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0ea5e9"/>
+    </linearGradient>
+    <linearGradient id="pinGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#bae6fd"/>
+    </linearGradient>
+    <radialGradient id="beacon" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="118" fill="url(#cardGrad)"/>
+  <path d="M40 118C40 74 74 40 118 40H394C438 40 472 74 472 118V224C360 176 154 176 40 256Z" fill="rgba(255,255,255,0.09)"/>
+  <circle cx="256" cy="256" r="170" fill="none" stroke="rgba(56,189,248,0.28)" stroke-width="8"/>
+  <circle cx="256" cy="256" r="124" fill="none" stroke="rgba(52,211,153,0.55)" stroke-width="10" stroke-dasharray="36 22"/>
+  <path d="M256 64V102M256 410V448M64 256H102M410 256H448" stroke="rgba(255,255,255,0.45)" stroke-width="10" stroke-linecap="round"/>
+  <path d="M256 390C256 390 154 298 154 224C154 168 200 122 256 122C312 122 358 168 358 224C358 298 256 390 256 390Z" fill="url(#pinGrad)"/>
+  <circle cx="256" cy="224" r="42" fill="url(#beacon)"/>
+  <circle cx="256" cy="224" r="16" fill="#ffffff"/>
+</svg>

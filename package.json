@@ -5,6 +5,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
+    "bg:start": "wscript //nologo scripts/start-background.vbs",
     "dev": "node --watch server/index.js",
     "tracker": "node server/liveTracker.js",
     "test": "node --test tests/timeline.test.js"

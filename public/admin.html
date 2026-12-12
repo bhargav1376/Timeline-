@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoTimeline Console — All Users &amp; Timelines</title>
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar admin-topbar">
+      <a class="brand brand-link" href="/" title="GeoTimeline Home">
+        <div class="brand-icon animated-logo" aria-hidden="true">
+          <span class="logo-orbit"></span>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>GeoTimeline Console</h1>
+          <span class="subtitle">Live Location &amp; Timeline of All Users</span>
+        </div>
+      </a>
+
+      <div class="admin-stats-bar">
+        <div class="admin-stat-pill">
+          <span>Users</span>
+          <strong id="adminUserCount">0</strong>
+        </div>
+        <div class="admin-stat-pill">
+          <span>Total Fixes</span>
+          <strong id="adminPointCount">0</strong>
+        </div>
+        <div class="admin-stat-pill">
+          <span>Active View</span>
+          <strong id="adminActiveUserLabel">All Users</strong>
+        </div>
+      </div>
+
+      <div class="date-nav">
+        <button class="btn btn-icon" id="adminPrevDay" title="Previous day">‹</button>
+        <input type="date" id="adminDatePicker" aria-label="Filter user timeline date" />
+        <button class="btn btn-icon" id="adminNextDay" title="Next day">›</button>
+        <button class="btn btn-sm btn-all-days" id="adminAllDays">All</button>
+      </div>
+
+      <div class="menu-actions">
+        <button class="btn btn-sm btn-primary" id="btnShowAllUsers">All Users</button>
+        <a class="btn btn-sm btn-ghost" href="/tracker">← Tracker</a>
+        <button class="btn btn-sm btn-ghost" id="adminThemeToggle">☀ Light</button>
+        <button class="btn btn-sm btn-danger hidden" id="btnAdminLogout">Logout</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar admin-sidebar">
+        <section class="admin-users-section">
+          <div class="feed-header">
+            <h3>Users Live Locations</h3>
+            <div class="feed-header-right">
+              <button type="button" class="mini-btn" id="btnUsersViewAll" title="Show all users on the map">All Users</button>
+              <button type="button" class="mini-btn" id="btnAdminExpandUsers" title="View all users in full screen">⛶ Full</button>
+            </div>
+          </div>
+          <div class="admin-users-list" id="adminUsersList">
+            <div class="empty-mini">Loading users…</div>
+          </div>
+        </section>
+
+        <section class="timeline-feed-wrap" id="adminTimelineWrap">
+          <div class="feed-header">
+            <h3 id="adminTimelineTitle">Select a User Timeline</h3>
+            <div class="feed-header-right">
+              <span class="tiny-meta" id="adminTimelineMeta">—</span>
+              <button type="button" class="mini-btn" id="btnAdminExpandTimeline" title="View timeline in full screen">⛶ Full</button>
+            </div>
+          </div>
+          <div class="pins-list" id="adminUserPins" style="margin-bottom:8px;"></div>
+          <div class="timeline-feed" id="adminTimelineFeed">
+            <div class="empty-state">
+              <p>Click any user above to inspect their tracked route, pinned places, and exact lat/lng timeline.</p>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <section class="map-stage">
+        <div id="map" class="map-canvas"></div>
+        <div class="map-floating-controls">
+          <select class="btn btn-map" id="adminLayerSelect" aria-label="Map layer">
+            <option value="google_streets">Google Maps</option>
+            <option value="google_hybrid">Google Hybrid</option>
+            <option value="google_satellite">Google Satellite</option>
+            <option value="osm">OpenStreetMap</option>
+          </select>
+          <button class="btn btn-map" id="btnAdminFitAll">⤢ Fit View</button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Bottom-Right Pop Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite" style="bottom:20px;">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
+  </div>
+
+  <!-- Bottom-Right Confirmation Pop Card -->
+  <div class="toast toast-confirm hidden" id="confirmToast" role="alertdialog" aria-modal="false" style="bottom:20px;">
+    <div class="toast-confirm-head">
+      <span class="toast-dot toast-confirm-dot" aria-hidden="true"></span>
+      <span class="toast-msg" id="confirmToastMsg"></span>
+      <button type="button" class="toast-close" id="confirmToastCloseBtn" aria-label="Close">×</button>
+    </div>
+    <div class="toast-confirm-actions">
+      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">Cancel</button>
+      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Delete</button>
+    </div>
+  </div>
+
+  <!-- Full-Screen Users / User Timeline Overlay -->
+  <div class="modal-backdrop fullscreen-backdrop hidden" id="adminFullViewModal">
+    <div class="fullscreen-sheet page-enter">
+      <header class="fullscreen-sheet-header">
+        <div>
+          <h3 id="adminFullViewTitle">Users Live Locations</h3>
+          <p class="tiny-meta" id="adminFullViewSubtitle">Click any item to close and view on the map.</p>
+        </div>
+        <div class="fullscreen-sheet-actions">
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="adminFullViewShowAllBtn">All Users on Map</button>
+          <button type="button" class="btn btn-sm btn-primary" id="adminFullViewCloseBtn">✕ Close</button>
+        </div>
+      </header>
+      <div class="fullscreen-sheet-body" id="adminFullViewBody"></div>
+    </div>
+  </div>
+
+  <!-- Console Login Modal (ID + Password validated against .env) -->
+  <div class="modal-backdrop hidden" id="adminLoginModal">
+    <div class="modal page-enter">
+      <h3>Sign In</h3>
+      <p class="tiny-meta">Enter your Access ID and Password to continue.</p>
+      <label class="modal-field">
+        <span>Access ID</span>
+        <input type="text" id="adminIdInput" placeholder="Enter Access ID" autocomplete="username" />
+      </label>
+      <label class="modal-field">
+        <span>Password</span>
+        <input type="password" id="adminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+      </label>
+      <div class="modal-actions">
+        <a class="btn btn-ghost" href="/tracker">Back to Tracker</a>
+        <button class="btn btn-primary" id="btnAdminLoginSubmit">Sign In</button>
+      </div>
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>

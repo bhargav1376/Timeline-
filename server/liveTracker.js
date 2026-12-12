@@ -267,6 +267,13 @@ if ($useWinRt) {
       const changed = hasPositionChanged(lastAppended, point, minMoveMeters);
 
       if (changed || now - lastAppendTime >= HEARTBEAT_MS) {
+        const activeStorage = storageInstance || new TimelineStorage(DATA_FILE);
+        const hostUserId = typeof activeStorage.getHostUserId === 'function' ? activeStorage.getHostUserId() : '';
+        const hostUser = hostUserId && typeof activeStorage.getUser === 'function' ? activeStorage.getUser(hostUserId) : null;
+        if (hostUser) {
+          point.userId = hostUser.id;
+          point.userName = hostUser.name;
+        }
         if (enrichPoint) {
           try {
             await enrichPoint(point);

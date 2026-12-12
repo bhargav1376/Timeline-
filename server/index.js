@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { URL } = require('node:url');
 
 const { TimelineStorage } = require('./storage');
@@ -46,6 +47,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
@@ -57,9 +59,15 @@ function sendJson(res, statusCode, payload) {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token',
   });
   res.end(body);
+}
+
+function isLoopbackRequest(req) {
+  if (req.headers['x-forwarded-for']) return false;
+  const addr = req.socket?.remoteAddress || '';
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 }
 
 function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
@@ -140,14 +148,56 @@ function buildDemoPoints(baseLat = 28.6139, baseLng = 77.209, targetDate = null)
   });
 }
 
-function createServer(options = {}) {
+function createAppHandler(options = {}) {
+  const isVercel = Boolean(process.env.VERCEL);
   const port = options.port ?? Number(process.env.PORT || 3005);
   const publicDir = options.publicDir || path.join(__dirname, '..', 'public');
-  const dataFile = options.dataFile || process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'timeline.json');
+  const defaultDataFile = isVercel
+    ? path.join('/tmp', 'geotimeline-data.json')
+    : path.join(__dirname, '..', 'data', 'timeline.json');
+  const dataFile = options.dataFile || process.env.DATA_FILE || defaultDataFile;
   const googleMapsApiKey = options.googleMapsApiKey ?? (process.env.GOOGLE_MAPS_API_KEY || '');
-  const writeOutputFiles = options.writeOutputFiles ?? true;
+  const adminId = options.adminId ?? (process.env.ADMIN_ID || 'admin');
+  const adminPassword = options.adminPassword ?? (process.env.ADMIN_PASSWORD || 'admin123');
+  const adminSecret = crypto
+    .createHash('sha256')
+    .update(`geotimeline:${adminId}:${adminPassword}:${process.env.ADMIN_SECRET || 'local'}`)
+    .digest('hex');
+  const writeOutputFiles = options.writeOutputFiles ?? !isVercel;
   const disableExternalEnrich = options.disableExternalEnrich ?? false;
   const storage = new TimelineStorage(dataFile);
+
+  function safeEquals(a, b) {
+    const ba = Buffer.from(String(a), 'utf8');
+    const bb = Buffer.from(String(b), 'utf8');
+    if (ba.length !== bb.length) return false;
+    return crypto.timingSafeEqual(ba, bb);
+  }
+
+  function createAdminToken(id) {
+    const payload = Buffer.from(
+      JSON.stringify({ id, exp: Date.now() + 24 * 60 * 60 * 1000 })
+    ).toString('base64url');
+    const sig = crypto.createHmac('sha256', adminSecret).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  function verifyAdminRequest(req) {
+    const authHeader = req.headers.authorization || '';
+    const tokenHeader = req.headers['x-admin-token'] || '';
+    const rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : String(tokenHeader).trim();
+    if (!rawToken || !rawToken.includes('.')) return null;
+    const [payload, sig] = rawToken.split('.');
+    const expectedSig = crypto.createHmac('sha256', adminSecret).update(payload).digest('base64url');
+    if (!safeEquals(sig, expectedSig)) return null;
+    try {
+      const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+      if (!decoded || decoded.id !== adminId || Date.now() > Number(decoded.exp || 0)) return null;
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
   const elevationCache = new Map();
   const addressCache = new Map();
 
@@ -230,7 +280,82 @@ function createServer(options = {}) {
     return point;
   }
 
-  const server = http.createServer(async (req, res) => {
+  function buildAdminUsersList() {
+    const registered = storage.getUsers();
+    const allPoints = storage.getPoints();
+    const allPins = storage.getPins();
+
+    const buckets = new Map();
+
+    // Seed registered users
+    for (const u of Object.values(registered)) {
+      buckets.set(u.id, {
+        ...u,
+        points: [],
+        pins: [],
+      });
+    }
+
+    // Group points by userId (unattributed -> 'local_host')
+    for (const pt of allPoints) {
+      const uid = pt.userId || 'local_host';
+      if (!buckets.has(uid)) {
+        buckets.set(uid, {
+          id: uid,
+          name: pt.userName || (uid === 'local_host' ? 'Host Device' : 'Guest User'),
+          contact: '',
+          avatarColor: uid === 'local_host' ? '#06b6d4' : '#3b82f6',
+          createdAt: pt.timestamp,
+          points: [],
+          pins: [],
+        });
+      }
+      buckets.get(uid).points.push(pt);
+    }
+
+    for (const pin of allPins) {
+      const uid = pin.userId || 'local_host';
+      if (!buckets.has(uid)) {
+        buckets.set(uid, {
+          id: uid,
+          name: pin.userName || (uid === 'local_host' ? 'Host Device' : 'Guest User'),
+          contact: '',
+          avatarColor: '#10b981',
+          createdAt: pin.timestamp,
+          points: [],
+          pins: [],
+        });
+      }
+      buckets.get(uid).pins.push(pin);
+    }
+
+    const users = [];
+    for (const entry of buckets.values()) {
+      const sortedPts = [...entry.points].sort(
+        (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+      );
+      const { summary } = segmentTimeline(sortedPts, storage.getPlaces());
+      users.push({
+        id: entry.id,
+        name: entry.name,
+        contact: entry.contact || '',
+        avatarColor: entry.avatarColor || '#2563eb',
+        createdAt: entry.createdAt,
+        pointCount: sortedPts.length,
+        pinCount: entry.pins.length,
+        totalDistanceMeters: summary.totalDistanceMeters,
+        latestPoint: summary.latestPoint,
+      });
+    }
+
+    return users.sort((a, b) => {
+      const ta = a.latestPoint ? Date.parse(a.latestPoint.timestamp) : Date.parse(a.createdAt || 0);
+      const tb = b.latestPoint ? Date.parse(b.latestPoint.timestamp) : Date.parse(b.createdAt || 0);
+      return tb - ta;
+    });
+  }
+
+  const handler = async (req, res) => {
     const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = reqUrl.pathname;
 
@@ -238,7 +363,7 @@ function createServer(options = {}) {
       res.writeHead(204, {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token',
       });
       res.end();
       return;
@@ -251,6 +376,7 @@ function createServer(options = {}) {
           sendJson(res, 200, {
             ok: true,
             pointCount: storage.getPoints().length,
+            hostUserId: storage.getHostUserId() || null,
             googleMapsConfigured: Boolean(googleMapsApiKey),
             timestamp: new Date().toISOString(),
           });
@@ -271,6 +397,10 @@ function createServer(options = {}) {
             if (pts.length > 0) {
               latest = [...pts].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
             }
+          }
+          if (latest) {
+            latest = { ...latest };
+            await enrichPoint(latest);
           }
           sendJson(res, 200, { latest });
           return;
@@ -341,10 +471,134 @@ function createServer(options = {}) {
           return;
         }
 
-        if (req.method === 'GET' && pathname === '/api/pins') {
-          const pins = [...storage.getPins()].sort(
-            (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+        if (req.method === 'GET' && pathname === '/api/users') {
+          const users = Object.values(storage.getUsers()).sort(
+            (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt)
           );
+          sendJson(res, 200, { users });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/users') {
+          const body = await readJsonBody(req);
+          const name = typeof body.name === 'string' ? body.name.trim() : '';
+          if (name.length < 3) {
+            sendJson(res, 400, { error: 'Profile name must be at least 3 characters.' });
+            return;
+          }
+          const user = storage.upsertUser({
+            id: body.id,
+            name,
+            contact: body.contact,
+            avatarColor: body.avatarColor,
+          });
+          if (isLoopbackRequest(req)) {
+            storage.setHostUserId(user.id);
+          }
+          sendJson(res, 201, { user });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/admin/login') {
+          const body = await readJsonBody(req);
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          const password = typeof body.password === 'string' ? body.password : '';
+          if (!safeEquals(id, adminId) || !safeEquals(password, adminPassword)) {
+            sendJson(res, 401, { error: 'Invalid Access ID or Password.' });
+            return;
+          }
+          const token = createAdminToken(adminId);
+          sendJson(res, 200, { token, adminId });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/verify') {
+          const session = verifyAdminRequest(req);
+          if (!session) {
+            sendJson(res, 401, { authenticated: false });
+            return;
+          }
+          sendJson(res, 200, { authenticated: true, adminId: session.id });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/admin/users') {
+          if (!verifyAdminRequest(req)) {
+            sendJson(res, 401, { error: 'Admin authentication required.' });
+            return;
+          }
+          const users = buildAdminUsersList();
+          sendJson(res, 200, { users });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname.startsWith('/api/admin/users/') && pathname.endsWith('/timeline')) {
+          if (!verifyAdminRequest(req)) {
+            sendJson(res, 401, { error: 'Admin authentication required.' });
+            return;
+          }
+          const rawId = pathname.slice('/api/admin/users/'.length, -'/timeline'.length);
+          const userId = decodeURIComponent(rawId);
+          const requestedDate = reqUrl.searchParams.get('date');
+
+          const userPoints = storage.getPoints().filter((p) => (p.userId || 'local_host') === userId);
+          const userPins = storage
+            .getPins()
+            .filter((p) => (p.userId || 'local_host') === userId)
+            .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+          const days = buildDayIndex(userPoints);
+          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString()));
+          const filteredPoints =
+            activeDate === 'all'
+              ? userPoints
+              : userPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
+
+          const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
+          const users = buildAdminUsersList();
+          const userMeta = users.find((u) => u.id === userId) || null;
+
+          sendJson(res, 200, {
+            user: userMeta,
+            date: activeDate,
+            days,
+            points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
+            pins: userPins,
+            ...timeline,
+          });
+          return;
+        }
+
+        if (req.method === 'DELETE' && pathname.startsWith('/api/admin/users/')) {
+          if (!verifyAdminRequest(req)) {
+            sendJson(res, 401, { error: 'Admin authentication required.' });
+            return;
+          }
+          const userId = decodeURIComponent(pathname.slice('/api/admin/users/'.length));
+          if (!userId) {
+            sendJson(res, 400, { error: 'User ID is required.' });
+            return;
+          }
+          const result = storage.deleteUser(userId);
+          if (!result.deleted) {
+            sendJson(res, 404, { error: 'User not found.' });
+            return;
+          }
+          if (writeOutputFiles) {
+            ensureOutputFiles();
+            const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
+            fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
+          }
+          sendJson(res, 200, { userId, ...result });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/pins') {
+          const userIdFilter = reqUrl.searchParams.get('userId');
+          let pins = storage.getPins();
+          if (userIdFilter) {
+            pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
+          }
+          pins = [...pins].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
           sendJson(res, 200, { pins });
           return;
         }
@@ -370,6 +624,8 @@ function createServer(options = {}) {
             altitude: Number.isFinite(Number(body.altitude)) ? Number(body.altitude) : null,
             address: typeof body.address === 'string' ? body.address : '',
             category: typeof body.category === 'string' ? body.category : 'pin',
+            userId: typeof body.userId === 'string' ? body.userId : '',
+            userName: typeof body.userName === 'string' ? body.userName : '',
             timestamp: body.timestamp || new Date().toISOString(),
           });
           if (writeOutputFiles) {
@@ -417,6 +673,9 @@ function createServer(options = {}) {
           }
           await enrichPoint(point);
           const saved = storage.addPoint(point);
+          if (isLoopbackRequest(req) && point.userId && storage.getUser(point.userId)) {
+            storage.setHostUserId(point.userId);
+          }
           if (writeOutputFiles) {
             ensureOutputFiles();
             const latestPayload = writeLatestJson(saved);
@@ -450,8 +709,13 @@ function createServer(options = {}) {
         if (req.method === 'DELETE' && pathname === '/api/points') {
           const dateFilter = reqUrl.searchParams.get('date');
           const clearAll = reqUrl.searchParams.get('all') === 'true';
+          const userIdFilter = reqUrl.searchParams.get('userId');
+          const matchesUser = (p) => !userIdFilter || (p.userId || 'local_host') === userIdFilter;
+
           if (clearAll || dateFilter === 'all') {
-            const removed = storage.clearPoints(null);
+            const removed = userIdFilter
+              ? storage.clearPoints((p) => matchesUser(p))
+              : storage.clearPoints(null);
             sendJson(res, 200, { removed });
             return;
           }
@@ -459,7 +723,9 @@ function createServer(options = {}) {
             sendJson(res, 400, { error: 'Specify ?date=YYYY-MM-DD or ?all=true.' });
             return;
           }
-          const removed = storage.clearPoints((p) => toDateKey(p.timestamp) === dateFilter);
+          const removed = storage.clearPoints(
+            (p) => matchesUser(p) && toDateKey(p.timestamp) === dateFilter
+          );
           sendJson(res, 200, { removed, date: dateFilter });
           return;
         }
@@ -488,7 +754,14 @@ function createServer(options = {}) {
         }
 
         if (req.method === 'GET' && pathname === '/api/timeline') {
-          const allPoints = storage.getPoints();
+          const userIdFilter = reqUrl.searchParams.get('userId');
+          if (isLoopbackRequest(req) && userIdFilter && storage.getUser(userIdFilter)) {
+            storage.setHostUserId(userIdFilter);
+          }
+          let allPoints = storage.getPoints();
+          if (userIdFilter) {
+            allPoints = allPoints.filter((p) => (p.userId || 'local_host') === userIdFilter);
+          }
           const days = buildDayIndex(allPoints);
           const requestedDate = reqUrl.searchParams.get('date');
           const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString()));
@@ -524,9 +797,11 @@ function createServer(options = {}) {
           if (mutated) storage.persistNow();
 
           const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
-          const pins = [...storage.getPins()].sort(
-            (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
-          );
+          let pins = storage.getPins();
+          if (userIdFilter) {
+            pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
+          }
+          pins = [...pins].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
           sendJson(res, 200, {
             date: activeDate,
             days,
@@ -553,7 +828,11 @@ function createServer(options = {}) {
         if (req.method === 'GET' && pathname === '/api/export') {
           const format = (reqUrl.searchParams.get('format') || 'json').toLowerCase();
           const dateFilter = reqUrl.searchParams.get('date');
+          const userIdFilter = reqUrl.searchParams.get('userId');
           let points = storage.getPoints();
+          if (userIdFilter) {
+            points = points.filter((p) => (p.userId || 'local_host') === userIdFilter);
+          }
           if (dateFilter && dateFilter !== 'all') {
             points = points.filter((p) => toDateKey(p.timestamp) === dateFilter);
           }
@@ -607,7 +886,15 @@ function createServer(options = {}) {
     }
 
     // Static file serving from public/
-    const safeRel = path.normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.[/\\])+/, '');
+    const resolvedReqPath =
+      pathname === '/'
+        ? '/landing.html'
+        : pathname === '/tracker'
+          ? '/index.html'
+          : pathname === '/admin'
+            ? '/admin.html'
+            : pathname;
+    const safeRel = path.normalize(resolvedReqPath).replace(/^(\.\.[/\\])+/, '');
     let filePath = path.join(publicDir, safeRel);
     if (!filePath.startsWith(path.resolve(publicDir))) {
       res.writeHead(403);
@@ -617,7 +904,7 @@ function createServer(options = {}) {
 
     fs.stat(filePath, (err, stat) => {
       if (err || !stat.isFile()) {
-        filePath = path.join(publicDir, 'index.html');
+        filePath = path.join(publicDir, 'landing.html');
       }
       fs.readFile(filePath, (readErr, content) => {
         if (readErr) {
@@ -630,8 +917,14 @@ function createServer(options = {}) {
         res.end(content);
       });
     });
-  });
+  };
 
+  return { handler, storage, port, enrichPoint };
+}
+
+function createServer(options = {}) {
+  const { handler, storage, port, enrichPoint } = createAppHandler(options);
+  const server = http.createServer(handler);
   return { server, storage, port, enrichPoint };
 }
 
@@ -654,4 +947,4 @@ if (require.main === module) {
   process.on('SIGTERM', shutdown);
 }
 
-module.exports = { createServer, buildDemoPoints };
+module.exports = { createServer, createAppHandler, buildDemoPoints };

@@ -70,7 +70,15 @@ describe('timelineEngine', () => {
 describe('API integration', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'geotimeline-test-'));
   const dataFile = path.join(tmpDir, 'timeline.json');
-  const { server } = createServer({ port: 0, dataFile, googleMapsApiKey: '', writeOutputFiles: false, disableExternalEnrich: true });
+  const { server } = createServer({
+    port: 0,
+    dataFile,
+    googleMapsApiKey: '',
+    writeOutputFiles: false,
+    disableExternalEnrich: true,
+    adminId: 'testadmin',
+    adminPassword: 'secret',
+  });
 
   let baseUrl = '';
 
@@ -207,6 +215,122 @@ describe('API integration', () => {
       method: 'DELETE',
     });
     assert.equal(delPinResp.status, 200);
+
+    // Multi-user profile & Admin APIs (min 3 char name)
+    const badUserResp = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'ab' }),
+    });
+    assert.equal(badUserResp.status, 400);
+
+    const userResp = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Ananya', contact: '@ananya', avatarColor: '#ec4899' }),
+    });
+    assert.equal(userResp.status, 201);
+    const createdUser = (await userResp.json()).user;
+    assert.equal(createdUser.name, 'Ananya');
+
+    const userPtResp = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: 17.44,
+        lng: 78.38,
+        accuracy: 15,
+        userId: createdUser.id,
+        userName: createdUser.name,
+        timestamp: '2026-12-12T07:00:00.000Z',
+      }),
+    });
+    assert.equal(userPtResp.status, 201);
+
+    // Unauthenticated admin access blocked
+    const unauthResp = await fetch(`${baseUrl}/api/admin/users`);
+    assert.equal(unauthResp.status, 401);
+
+    const badLoginResp = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'testadmin', password: 'wrong' }),
+    });
+    assert.equal(badLoginResp.status, 401);
+
+    const loginResp = await fetch(`${baseUrl}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'testadmin', password: 'secret' }),
+    });
+    assert.equal(loginResp.status, 200);
+    const { token: adminToken } = await loginResp.json();
+    assert.ok(adminToken);
+
+    const adminUsersResp = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(adminUsersResp.status, 200);
+    const adminUsersData = await adminUsersResp.json();
+    const ananyaSummary = adminUsersData.users.find((u) => u.id === createdUser.id);
+    assert.ok(ananyaSummary);
+    assert.equal(ananyaSummary.pointCount, 1);
+    assert.equal(ananyaSummary.latestPoint.lat, 17.44);
+
+    const adminTlResp = await fetch(
+      `${baseUrl}/api/admin/users/${encodeURIComponent(createdUser.id)}/timeline?date=2026-12-12`,
+      { headers: { Authorization: `Bearer ${adminToken}` } }
+    );
+    assert.equal(adminTlResp.status, 200);
+    const adminTlData = await adminTlResp.json();
+    assert.equal(adminTlData.points.length, 1);
+    assert.equal(adminTlData.user.name, 'Ananya');
+
+    // Strict per-user isolation on GET /api/timeline and GET /api/export
+    const isolatedTlResp = await fetch(
+      `${baseUrl}/api/timeline?date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(isolatedTlResp.status, 200);
+    const isolatedTlData = await isolatedTlResp.json();
+    assert.equal(isolatedTlData.points.length, 1);
+    assert.equal(isolatedTlData.points[0].lat, 17.44);
+
+    const isolatedExportResp = await fetch(
+      `${baseUrl}/api/export?format=json&date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(isolatedExportResp.status, 200);
+    const isolatedExportData = await isolatedExportResp.json();
+    assert.equal(isolatedExportData.points.length, 1);
+    assert.equal(isolatedExportData.points[0].lat, 17.44);
+
+    // Admin DELETE /api/admin/users/:id requires auth and removes user + points
+    const unauthDelUserResp = await fetch(
+      `${baseUrl}/api/admin/users/${encodeURIComponent(createdUser.id)}`,
+      { method: 'DELETE' }
+    );
+    assert.equal(unauthDelUserResp.status, 401);
+
+    const delUserResp = await fetch(
+      `${baseUrl}/api/admin/users/${encodeURIComponent(createdUser.id)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      }
+    );
+    assert.equal(delUserResp.status, 200);
+    const delUserData = await delUserResp.json();
+    assert.equal(delUserData.deleted, true);
+    assert.equal(delUserData.removedPoints, 1);
+
+    const afterDelUsersResp = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(afterDelUsersResp.status, 200);
+    const afterDelUsersData = await afterDelUsersResp.json();
+    assert.equal(
+      afterDelUsersData.users.some((u) => u.id === createdUser.id),
+      false
+    );
   });
 });
 
@@ -255,6 +379,22 @@ describe('liveTracker', () => {
     assert.equal(store.getPoints()[0].address, 'Ward 105 Gachibowli');
     assert.equal(store.getPoints()[0].altitude, 577);
     assert.equal(store.getPoints()[0].accuracy, 94);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('persists hostUserId for background attribution and clears it when user is deleted', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-user-test-'));
+    const file = path.join(dir, 'timeline.json');
+    const store = new TimelineStorage(file);
+    const user = store.upsertUser({ name: 'Bhargav' });
+    store.setHostUserId(user.id);
+    assert.equal(store.getHostUserId(), user.id);
+
+    const reloaded = new TimelineStorage(file);
+    assert.equal(reloaded.getHostUserId(), user.id);
+
+    reloaded.deleteUser(user.id);
+    assert.equal(reloaded.getHostUserId(), '');
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

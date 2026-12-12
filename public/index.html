@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GeoTimeline — Live Lat/Lng Coordinate Tracker</title>
+  <meta name="theme-color" content="#2563eb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GeoTimeline" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -15,9 +22,10 @@
   <div class="app-shell">
     <!-- Top Header & Live Coordinate HUD -->
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+      <div class="brand" id="trackerSecretBrand" title="GeoTimeline">
+        <div class="brand-icon animated-logo" aria-hidden="true">
+          <span class="logo-orbit"></span>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
             <circle cx="12" cy="9.5" r="2.5"/>
           </svg>
@@ -69,8 +77,16 @@
         <button class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
       </div>
 
-      <!-- Theme & Export Actions -->
+      <!-- Theme, Profile, Install App & Export Actions -->
       <div class="menu-actions">
+        <button class="btn btn-sm btn-profile" id="btnProfile" title="Create or edit your profile">
+          <span class="profile-avatar-dot" id="profileAvatarDot">?</span>
+          <span id="profileNameChip">Profile</span>
+        </button>
+        <button class="btn btn-sm btn-install" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
+          ⬇ App
+        </button>
+        <a class="btn btn-sm btn-ghost" href="/" title="Home Page">Home</a>
         <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
         <div class="dropdown">
           <button class="btn btn-sm btn-ghost" id="btnExportMenu">Export ▾</button>
@@ -80,6 +96,7 @@
             <button data-export="gpx">Export GPX</button>
           </div>
         </div>
+        <button type="button" class="btn-secret-a" id="btnTrackerAdminA" aria-label="A">A</button>
       </div>
     </header>
 
@@ -144,14 +161,17 @@
           </div>
         </section>
 
-        <!-- Named Pinned Locations (Click directly opens in Google Maps) -->
+        <!-- Named Pinned Locations -->
         <section class="pins-section" id="pinsSection">
           <div class="feed-header">
             <h3>Pinned Locations</h3>
-            <span class="tiny-meta">Click pin to open in Maps ↗</span>
+            <div class="feed-header-right">
+              <span class="tiny-meta">Click to highlight • Maps ↗</span>
+              <button type="button" class="mini-btn" id="btnExpandPins" title="View Pinned Locations in full screen">⛶ Full</button>
+            </div>
           </div>
           <div class="pins-list" id="pinsList">
-            <div class="empty-mini">No pinned locations yet. Click <strong>Pin Current Location</strong> above.</div>
+            <div class="empty-mini">No pinned locations yet. Click <strong>Pin Location</strong> above.</div>
           </div>
         </section>
 
@@ -161,6 +181,7 @@
             <h3>Coordinate Timeline</h3>
             <div class="feed-header-right">
               <span class="tiny-meta" id="dayBadge">Today</span>
+              <button type="button" class="mini-btn" id="btnExpandTimeline" title="View Coordinate Timeline in full screen">⛶ Full</button>
               <button class="mini-btn mini-btn-danger" id="btnClearTimeline" title="Delete all timeline coordinates for this view">Clear</button>
             </div>
           </div>
@@ -217,8 +238,25 @@
     </span>
   </button>
 
-  <!-- Toast Notification -->
-  <div class="toast hidden" id="toast"></div>
+  <!-- Bottom-Right Pop Notification with Close Button -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
+  </div>
+
+  <!-- Bottom-Right Confirmation Pop Card (Replaces browser confirm alert) -->
+  <div class="toast toast-confirm hidden" id="confirmToast" role="alertdialog" aria-modal="false">
+    <div class="toast-confirm-head">
+      <span class="toast-dot toast-confirm-dot" aria-hidden="true"></span>
+      <span class="toast-msg" id="confirmToastMsg"></span>
+      <button type="button" class="toast-close" id="confirmToastCloseBtn" aria-label="Close">×</button>
+    </div>
+    <div class="toast-confirm-actions">
+      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">Cancel</button>
+      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Delete</button>
+    </div>
+  </div>
 
   <!-- Pin Current Location Modal (Asks Name) -->
   <div class="modal-backdrop hidden" id="pinLocationModal">
@@ -244,6 +282,89 @@
       <div class="modal-actions">
         <button class="btn btn-ghost" id="btnCancelPinModal">Cancel</button>
         <button class="btn btn-primary" id="btnSavePinModal">Save Pin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create / Edit User Profile Modal -->
+  <div class="modal-backdrop hidden" id="profileModal">
+    <div class="modal">
+      <h3>Create Your Profile</h3>
+      <p class="tiny-meta">Enter a name (at least 3 characters) to personalize and save your live timeline.</p>
+      <label class="modal-field">
+        <span>Your Name * (min 3 characters)</span>
+        <input type="text" id="profileNameInput" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
+      </label>
+      <label class="modal-field">
+        <span>Phone / Email / Handle (optional)</span>
+        <input type="text" id="profileContactInput" placeholder="e.g. +91 98... or @rahul" />
+      </label>
+      <label class="modal-field">
+        <span>Badge Color</span>
+        <div class="color-swatches" id="profileColorSwatches">
+          <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"></button>
+          <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"></button>
+          <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+          <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"></button>
+          <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
+          <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+        </div>
+      </label>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-secret-a" id="btnProfileAdminA" aria-label="A">A</button>
+        <button class="btn btn-ghost hidden" id="btnCancelProfileModal">Close</button>
+        <button class="btn btn-primary" id="btnSaveProfileModal">Save Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Timeline / Pinned Locations Overlay -->
+  <div class="modal-backdrop fullscreen-backdrop hidden" id="fullViewModal">
+    <div class="fullscreen-sheet page-enter">
+      <header class="fullscreen-sheet-header">
+        <div>
+          <h3 id="fullViewTitle">Coordinate Timeline</h3>
+          <p class="tiny-meta" id="fullViewSubtitle">Click any item to close and pin its location on the map.</p>
+        </div>
+        <div class="fullscreen-sheet-actions">
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="fullViewClearBtn">Clear Day</button>
+          <button type="button" class="btn btn-sm btn-primary" id="fullViewCloseBtn">✕ Close</button>
+        </div>
+      </header>
+      <div class="fullscreen-sheet-body" id="fullViewBody"></div>
+    </div>
+  </div>
+
+  <!-- Console Sign In Form Modal (Opened via 'A' button) -->
+  <div class="modal-backdrop hidden" id="siteAdminLoginModal">
+    <div class="modal page-enter">
+      <h3>Sign In</h3>
+      <p class="tiny-meta">Enter your Access ID and Password to continue.</p>
+      <label class="modal-field">
+        <span>Access ID</span>
+        <input type="text" id="siteAdminIdInput" placeholder="Enter Access ID" autocomplete="username" />
+      </label>
+      <label class="modal-field">
+        <span>Password</span>
+        <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCancelSiteAdminLogin">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSubmitSiteAdminLogin">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Install App Instructions Modal (Fallback for browsers without native prompt) -->
+  <div class="modal-backdrop hidden" id="installHelpModal">
+    <div class="modal">
+      <h3>Install GeoTimeline App</h3>
+      <p class="tiny-meta" style="margin-top:8px;line-height:1.5;">
+        <strong>Android / Chrome / Edge:</strong> Open the browser menu (⋮) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.<br/><br/>
+        <strong>iPhone / Safari:</strong> Tap the <strong>Share</strong> icon (□↑) at the bottom and choose <strong>Add to Home Screen</strong>.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="btnCloseInstallModal">Got it</button>
       </div>
     </div>
   </div>

@@ -9,6 +9,8 @@ class TimelineStorage {
       points: [],
       places: {},
       pins: [],
+      users: {},
+      hostUserId: '',
     };
     this._ensureLoaded();
   }
@@ -29,15 +31,18 @@ class TimelineStorage {
         points: Array.isArray(parsed.points) ? parsed.points : [],
         places: parsed.places && typeof parsed.places === 'object' ? parsed.places : {},
         pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+        users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+        hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
       };
       this._deduplicatePoints();
     } catch {
-      this.data = { points: [], places: {}, pins: [] };
+      this.data = { points: [], places: {}, pins: [], users: {}, hostUserId: '' };
     }
   }
 
   _isSameSpot(a, b) {
     return (
+      (a.userId || '') === (b.userId || '') &&
       Math.abs(a.lat - b.lat) < 0.000001 &&
       Math.abs(a.lng - b.lng) < 0.000001 &&
       Math.abs(Date.parse(a.timestamp) - Date.parse(b.timestamp)) <= 8000
@@ -120,6 +125,67 @@ class TimelineStorage {
     return this.data.pins;
   }
 
+  getUsers() {
+    return this.data.users;
+  }
+
+  getUser(id) {
+    return this.data.users[id] || null;
+  }
+
+  getHostUserId() {
+    return this.data.hostUserId || '';
+  }
+
+  setHostUserId(userId) {
+    const clean = typeof userId === 'string' ? userId.trim().slice(0, 80) : '';
+    if (this.data.hostUserId === clean) return;
+    this.data.hostUserId = clean;
+    this._persist();
+  }
+
+  upsertUser(input) {
+    const id =
+      typeof input.id === 'string' && input.id.trim()
+        ? input.id.trim().slice(0, 80)
+        : `usr_${crypto.randomUUID()}`;
+    const existing = this.data.users[id] || {};
+    const palette = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
+    const fallbackColor = palette[Object.keys(this.data.users).length % palette.length];
+    const record = {
+      id,
+      name: String(input.name || existing.name || 'User').trim().slice(0, 80),
+      contact: String(input.contact ?? existing.contact ?? '').trim().slice(0, 120),
+      avatarColor: String(input.avatarColor || existing.avatarColor || fallbackColor).slice(0, 20),
+      createdAt: existing.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.data.users[id] = record;
+    this._persist();
+    return record;
+  }
+
+  deleteUser(userId) {
+    const hadUser = Boolean(this.data.users[userId]);
+    if (hadUser) {
+      delete this.data.users[userId];
+    }
+    if (this.data.hostUserId === userId) {
+      this.data.hostUserId = '';
+    }
+    const beforePts = this.data.points.length;
+    const beforePins = this.data.pins.length;
+    this.data.points = this.data.points.filter((p) => (p.userId || 'local_host') !== userId);
+    this.data.pins = this.data.pins.filter((p) => (p.userId || 'local_host') !== userId);
+    const removedPoints = beforePts - this.data.points.length;
+    const removedPins = beforePins - this.data.pins.length;
+    if (hadUser || removedPoints > 0 || removedPins > 0) {
+      this._persist();
+      return { deleted: true, removedPoints, removedPins };
+    }
+    return { deleted: false, removedPoints: 0, removedPins: 0 };
+  }
+
   addPin(pin) {
     const record = {
       id: `pin_${crypto.randomUUID()}`,
@@ -130,6 +196,8 @@ class TimelineStorage {
       altitude: pin.altitude ?? null,
       address: String(pin.address || '').trim().slice(0, 240),
       category: String(pin.category || 'pin').trim().slice(0, 40),
+      userId: typeof pin.userId === 'string' ? pin.userId.trim().slice(0, 80) : '',
+      userName: typeof pin.userName === 'string' ? pin.userName.trim().slice(0, 80) : '',
       timestamp: pin.timestamp || new Date().toISOString(),
     };
     this.data.pins.push(record);

@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" class="landing-html">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoTimeline — 3D Live Location &amp; Coordinate Timeline</title>
+  <meta name="theme-color" content="#2563eb" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/landing.css" />
+</head>
+<body class="landing-body">
+  <div class="landing-bg-orbs" aria-hidden="true">
+    <span class="bg-orb orb-1"></span>
+    <span class="bg-orb orb-2"></span>
+    <span class="bg-orb orb-3"></span>
+    <div class="bg-grid-plane"></div>
+  </div>
+
+  <!-- Animated Responsive Header -->
+  <header class="landing-header page-enter" id="landingHeader">
+    <div class="landing-header-inner">
+      <div class="brand" id="landingSecretBrand" title="GeoTimeline">
+        <div class="brand-icon animated-logo" aria-hidden="true">
+          <span class="logo-orbit"></span>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
+            <circle cx="12" cy="9.5" r="2.5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>GeoTimeline</h1>
+          <span class="subtitle">Live Coordinate &amp; Timeline Tracker</span>
+        </div>
+      </div>
+
+      <nav class="landing-nav">
+        <a class="btn btn-sm btn-ghost" href="#how-it-works">How It Works</a>
+        <button class="btn btn-sm btn-install" id="landingInstallBtn">⬇ Download App</button>
+        <button class="btn btn-sm btn-primary" id="btnOpenTrackerNav" type="button">Open Tracker →</button>
+        <button type="button" class="btn-secret-a" id="btnLandingAdminA" aria-label="A">A</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="landing-main">
+    <!-- Hero Section -->
+    <section class="hero-grid">
+      <div class="hero-copy page-enter-delay-1">
+        <div class="hero-badge">
+          <span class="pulse-dot live-blink-dot"></span>
+          <span>Live High-Precision Coordinates</span>
+        </div>
+        <h2>
+          Your Exact <span class="grad-text">Lat &amp; Lng</span> Timeline,
+          Visualized in Real-Time.
+        </h2>
+        <p class="hero-sub">
+          GeoTimeline continuously records every subtle shift in your latitude and longitude with terrain altitude, street-level addresses, and named location pins — ready to open in Google Maps or export anytime.
+        </p>
+
+        <div class="hero-cta-row">
+          <button class="btn-3d-hero" id="btnLaunchTracker" type="button">
+            <span>Launch Live Tracker</span>
+            <span class="cta-arrow">→</span>
+          </button>
+          <button class="btn btn-accent btn-lg" id="heroInstallBtn" type="button">⬇ Download App</button>
+        </div>
+
+        <div class="hero-live-strip" id="heroLiveStrip">
+          <div>
+            <span>LIVE LAT</span>
+            <strong id="landingLat">—</strong>
+          </div>
+          <div>
+            <span>LIVE LNG</span>
+            <strong id="landingLng">—</strong>
+          </div>
+          <div>
+            <span>ALTITUDE</span>
+            <strong id="landingAlt">—</strong>
+          </div>
+          <div>
+            <span>AREA</span>
+            <strong id="landingAddr">Locating…</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 3D Animated Globe & Floating Telemetry Stage -->
+      <div class="hero-3d-stage page-enter-delay-2" id="hero3dStage">
+        <div class="stage-3d-card" id="stage3dCard">
+          <div class="globe-3d-wrap" aria-hidden="true">
+            <div class="globe-sphere">
+              <div class="globe-ring r1"></div>
+              <div class="globe-ring r2"></div>
+              <div class="globe-ring r3"></div>
+              <div class="globe-ring r4"></div>
+              <div class="globe-equator"></div>
+              <div class="globe-core-glow"></div>
+            </div>
+            <div class="satellite-orbit">
+              <span class="satellite-dot"></span>
+            </div>
+          </div>
+
+          <div class="floating-3d-chip chip-top">
+            <span class="pulse-dot live-blink-dot"></span>
+            <span id="chipStatusLabel">Auto-Tracking Active</span>
+          </div>
+
+          <div class="floating-3d-chip chip-bottom">
+            <span class="chip-mono" id="chipCoords">Locating…</span>
+            <small id="chipSubAddr">Live Coordinates</small>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3D Feature Cards -->
+    <section class="features-grid">
+      <article class="feature-3d-card">
+        <div class="feature-icon">🛰️</div>
+        <h3>Zero-Prompt Auto Tracking</h3>
+        <p>Automatically logs every slight change in latitude and longitude with high-accuracy filtering and zero manual setup.</p>
+      </article>
+      <article class="feature-3d-card">
+        <div class="feature-icon">📌</div>
+        <h3>Named Location Pins</h3>
+        <p>Save important places like Home, Office, or Cafes by name — click any pin to open directly in Google Maps.</p>
+      </article>
+      <article class="feature-3d-card">
+        <div class="feature-icon">⛰️</div>
+        <h3>Real Elevation &amp; Streets</h3>
+        <p>Enriches coordinates with terrain altitude in meters, DMS format, and reverse-geocoded street and neighborhood names.</p>
+      </article>
+      <article class="feature-3d-card">
+        <div class="feature-icon">📱</div>
+        <h3>App &amp; Route Exports</h3>
+        <p>Install as a standalone app on Android, iOS, or desktop, and download your daily history in JSON, GeoJSON, or GPX.</p>
+      </article>
+    </section>
+
+    <!-- How It Works -->
+    <section class="how-section" id="how-it-works">
+      <div class="how-head">
+        <h3>How GeoTimeline Works</h3>
+        <p class="tiny-meta">Three simple steps from live coordinates to your personal movement timeline.</p>
+      </div>
+      <div class="how-grid">
+        <div class="how-step-card">
+          <span class="how-num">01</span>
+          <h4>Create Your Profile</h4>
+          <p>Enter your name (minimum 3 characters) and pick a badge color so your personal coordinate history stays organized.</p>
+        </div>
+        <div class="how-step-card">
+          <span class="how-num">02</span>
+          <h4>Track Exact Lat &amp; Lng</h4>
+          <p>View live coordinates, speed, accuracy radius, and altitude on Google Maps with automatic timeline recording.</p>
+        </div>
+        <div class="how-step-card">
+          <span class="how-num">03</span>
+          <h4>Pin &amp; Open in Maps</h4>
+          <p>Pin named locations, click any timeline entry to inspect it on the map, or open exact coordinates directly in Google Maps.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Profile Details Modal (Triggered on Launch Tracker) -->
+  <div class="modal-backdrop hidden" id="landingProfileModal">
+    <div class="modal page-enter">
+      <h3>Create Your Profile</h3>
+      <p class="tiny-meta">Enter your profile details (minimum 3 characters) before launching the live tracker.</p>
+      <label class="modal-field">
+        <span>Your Name * (min 3 characters)</span>
+        <input type="text" id="landingProfileName" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
+      </label>
+      <label class="modal-field">
+        <span>Phone / Email / Handle (optional)</span>
+        <input type="text" id="landingProfileContact" placeholder="e.g. +91 98... or @rahul" />
+      </label>
+      <label class="modal-field">
+        <span>Badge Color</span>
+        <div class="color-swatches" id="landingProfileColors">
+          <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"></button>
+          <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"></button>
+          <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
+          <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"></button>
+          <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
+          <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+        </div>
+      </label>
+      <div class="modal-actions modal-actions-split">
+        <button type="button" class="btn-secret-a" id="btnLandingProfileAdminA" aria-label="A">A</button>
+        <button type="button" class="btn btn-ghost" id="btnCloseLandingProfile">Close</button>
+        <button class="btn btn-primary" id="btnSaveAndLaunch">Save &amp; Launch →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sign In Form Modal (Opened via 'A' button) -->
+  <div class="modal-backdrop hidden" id="siteAdminLoginModal">
+    <div class="modal page-enter">
+      <h3>Sign In</h3>
+      <p class="tiny-meta">Enter your Access ID and Password to continue.</p>
+      <label class="modal-field">
+        <span>Access ID</span>
+        <input type="text" id="siteAdminIdInput" placeholder="Enter Access ID" autocomplete="username" />
+      </label>
+      <label class="modal-field">
+        <span>Password</span>
+        <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCancelSiteAdminLogin">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSubmitSiteAdminLogin">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom-Right Pop Notification with Close Button -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite" style="bottom:24px;">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
+  </div>
+
+  <!-- Install Help Modal -->
+  <div class="modal-backdrop hidden" id="landingInstallModal">
+    <div class="modal">
+      <h3>Download &amp; Install GeoTimeline</h3>
+      <p class="tiny-meta" style="margin-top:8px;line-height:1.55;">
+        <strong>Chrome / Edge / Android:</strong> Open the browser menu (⋮) and choose <strong>Install GeoTimeline</strong>.<br/><br/>
+        <strong>iOS Safari:</strong> Tap <strong>Share</strong> (□↑) and select <strong>Add to Home Screen</strong>.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="closeLandingInstall">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/landing.js"></script>
+</body>
+</html>
