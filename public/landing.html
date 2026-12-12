@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark" class="landing-html">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,7 +10,17 @@
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/styles.css" />
   <link rel="stylesheet" href="/landing.css" />
+  <script>
+    try {
+      var raw = sessionStorage.getItem('geotimeline_profile') || localStorage.getItem('geotimeline_profile');
+      var p = JSON.parse(raw || 'null');
+      if (p && p.id && p.name && String(p.name).trim().length >= 3) {
+        document.documentElement.classList.add('landing-checking');
+      }
+    } catch (e) { }
+  </script>
 </head>
+
 <body class="landing-body">
   <div class="landing-bg-orbs" aria-hidden="true">
     <span class="bg-orb orb-1"></span>
@@ -24,9 +35,10 @@
       <div class="brand" id="landingSecretBrand" title="GeoTimeline">
         <div class="brand-icon animated-logo" aria-hidden="true">
           <span class="logo-orbit"></span>
-          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
-            <circle cx="12" cy="9.5" r="2.5"/>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.2">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z" />
+            <circle cx="12" cy="9.5" r="2.5" />
           </svg>
         </div>
         <div class="brand-text">
@@ -36,36 +48,55 @@
       </div>
 
       <nav class="landing-nav">
+        <a class="btn btn-sm btn-ghost" href="#features">Features</a>
         <a class="btn btn-sm btn-ghost" href="#how-it-works">How It Works</a>
-        <button class="btn btn-sm btn-install" id="landingInstallBtn">⬇ Download App</button>
+        <a class="btn btn-sm btn-ghost" href="#help">Help</a>
+        <button class="btn btn-sm btn-ghost" id="btnNavRestoreId" type="button">Login with ID</button>
+        <button class="btn btn-sm btn-install btn-install-highlight" id="landingInstallBtn" type="button">
+          <span class="install-arrow" aria-hidden="true">⬇</span>
+          <span>Download App</span>
+        </button>
         <button class="btn btn-sm btn-primary" id="btnOpenTrackerNav" type="button">Open Tracker →</button>
-        <button type="button" class="btn-secret-a" id="btnLandingAdminA" aria-label="A">A</button>
       </nav>
     </div>
   </header>
 
   <main class="landing-main">
     <!-- Hero Section -->
-    <section class="hero-grid">
+    <section class="hero-grid hero-shell">
       <div class="hero-copy page-enter-delay-1">
         <div class="hero-badge">
           <span class="pulse-dot live-blink-dot"></span>
-          <span>Live High-Precision Coordinates</span>
+          <span>Live High-Precision Coordinate Engine</span>
         </div>
         <h2>
           Your Exact <span class="grad-text">Lat &amp; Lng</span> Timeline,
           Visualized in Real-Time.
         </h2>
         <p class="hero-sub">
-          GeoTimeline continuously records every subtle shift in your latitude and longitude with terrain altitude, street-level addresses, and named location pins — ready to open in Google Maps or export anytime.
+          GeoTimeline tracks every subtle shift in latitude and longitude with terrain altitude, street addresses, named
+          location pins, Unique ID multi-device restore, and multi-format exports — all inside a sleek live map
+          workspace.
         </p>
+
+        <div class="hero-metrics-pills">
+          <span class="metric-pill">⚡ 2s Live Fix Sync</span>
+          <span class="metric-pill">🆔 Unique ID Account Login</span>
+          <span class="metric-pill">📊 Excel, CSV, JSON, GPX, KML</span>
+          <span class="metric-pill">📱 Installable App</span>
+        </div>
 
         <div class="hero-cta-row">
           <button class="btn-3d-hero" id="btnLaunchTracker" type="button">
-            <span>Launch Live Tracker</span>
+            <span>Create Profile &amp; Launch</span>
             <span class="cta-arrow">→</span>
           </button>
-          <button class="btn btn-accent btn-lg" id="heroInstallBtn" type="button">⬇ Download App</button>
+          <button class="btn btn-restore-hero btn-lg" id="btnHeroRestoreId" type="button">🆔 Login with Unique
+            ID</button>
+          <button class="btn btn-lg btn-install-hero btn-install-highlight" id="heroInstallBtn" type="button">
+            <span class="install-arrow" aria-hidden="true">⬇</span>
+            <span>Download App</span>
+          </button>
         </div>
 
         <div class="hero-live-strip" id="heroLiveStrip">
@@ -119,83 +150,242 @@
     </section>
 
     <!-- 3D Feature Cards -->
-    <section class="features-grid">
+    <section class="features-grid" id="features">
       <article class="feature-3d-card">
         <div class="feature-icon">🛰️</div>
         <h3>Zero-Prompt Auto Tracking</h3>
-        <p>Automatically logs every slight change in latitude and longitude with high-accuracy filtering and zero manual setup.</p>
+        <p>Automatically logs every shift in latitude and longitude with high-accuracy filtering and background sync
+          resilience.</p>
       </article>
       <article class="feature-3d-card">
-        <div class="feature-icon">📌</div>
-        <h3>Named Location Pins</h3>
-        <p>Save important places like Home, Office, or Cafes by name — click any pin to open directly in Google Maps.</p>
+        <div class="feature-icon">🆔</div>
+        <h3>Unique ID Account Restore</h3>
+        <p>Every profile gets a permanent Unique ID (like <code>BA-13BA01</code>). Log in anytime to recover your exact
+          timeline and pins.</p>
       </article>
       <article class="feature-3d-card">
         <div class="feature-icon">⛰️</div>
         <h3>Real Elevation &amp; Streets</h3>
-        <p>Enriches coordinates with terrain altitude in meters, DMS format, and reverse-geocoded street and neighborhood names.</p>
+        <p>Enriches coordinates and pinned spots with terrain altitude, DMS format, and reverse-geocoded street
+          addresses.</p>
       </article>
       <article class="feature-3d-card">
-        <div class="feature-icon">📱</div>
-        <h3>App &amp; Route Exports</h3>
-        <p>Install as a standalone app on Android, iOS, or desktop, and download your daily history in JSON, GeoJSON, or GPX.</p>
+        <div class="feature-icon">📊</div>
+        <h3>Excel &amp; Map Exports</h3>
+        <p>Download your personal coordinate timeline and pinned locations in Excel (.xls), CSV, JSON, GeoJSON, GPX, or
+          KML.</p>
       </article>
+    </section>
+
+    <!-- Deeper Platform Information Strip -->
+    <section class="info-banner-section">
+      <div class="info-banner-card">
+        <div class="info-col">
+          <span class="info-eyebrow">BUILT FOR PRECISION</span>
+          <h3>Everything Recorded, Organized &amp; Portable</h3>
+          <p>
+            Unlike generic location tools, GeoTimeline keeps each user isolated by Unique ID so even users with the same
+            name maintain separate timelines. Inspect exact pins in full screen, jump straight to Google Maps, customize
+            solid or gradient profile badges, and install as a desktop or mobile app.
+          </p>
+        </div>
+        <div class="info-highlights-grid">
+          <div class="info-pill-box">
+            <strong>3D Animated Map Pins</strong>
+            <span>Click any tracked fix or saved pin for an interactive popup &amp; map highlight.</span>
+          </div>
+          <div class="info-pill-box">
+            <strong>Custom Gradient Badges</strong>
+            <span>Choose preset solids, neon gradients, or custom dual-color badge gradients.</span>
+          </div>
+          <div class="info-pill-box">
+            <strong>Instant Full-Screen Feed</strong>
+            <span>Expand Coordinate Timeline or Pinned Locations full screen with one tap.</span>
+          </div>
+          <div class="info-pill-box">
+            <strong>Safe Yes/No Confirmation</strong>
+            <span>Protected delete/clear controls ask confirmation before removing any data.</span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- How It Works -->
     <section class="how-section" id="how-it-works">
       <div class="how-head">
         <h3>How GeoTimeline Works</h3>
-        <p class="tiny-meta">Three simple steps from live coordinates to your personal movement timeline.</p>
+        <p class="tiny-meta">Three quick steps from onboarding to your live personal coordinate timeline.</p>
       </div>
       <div class="how-grid">
         <div class="how-step-card">
           <span class="how-num">01</span>
-          <h4>Create Your Profile</h4>
-          <p>Enter your name (minimum 3 characters) and pick a badge color so your personal coordinate history stays organized.</p>
+          <h4>Create Profile &amp; Save Your Unique ID</h4>
+          <p>Pick your name, custom solid or gradient badge color, and save your generated <code>BA-XXXXXX</code> Unique
+            ID to restore your timeline anytime.</p>
         </div>
         <div class="how-step-card">
           <span class="how-num">02</span>
           <h4>Track Exact Lat &amp; Lng</h4>
-          <p>View live coordinates, speed, accuracy radius, and altitude on Google Maps with automatic timeline recording.</p>
+          <p>View live coordinates, speed, accuracy radius, street name, and elevation on interactive maps with
+            automatic timeline recording.</p>
         </div>
         <div class="how-step-card">
           <span class="how-num">03</span>
-          <h4>Pin &amp; Open in Maps</h4>
-          <p>Pin named locations, click any timeline entry to inspect it on the map, or open exact coordinates directly in Google Maps.</p>
+          <h4>Pin, Inspect &amp; Export</h4>
+          <p>Pin named spots, click any fix or pin to highlight it on the map, click outside to close, or export to
+            Excel, CSV, JSON, GeoJSON, GPX, or KML.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Help & FAQ Section -->
+    <section class="help-section" id="help">
+      <div class="how-head">
+        <h3>Help &amp; Quick Guide</h3>
+        <p class="tiny-meta">Answers for getting the most out of GeoTimeline.</p>
+      </div>
+      <div class="help-grid">
+        <article class="help-card">
+          <h4>🆔 How do I recover my account on a new device?</h4>
+          <p>Click <strong>Login with ID</strong> and enter your Unique ID (such as <code>BA-13BA01</code> or your full
+            <code>usr_...</code> ID). Your complete Coordinate Timeline and Pinned Locations load immediately.
+          </p>
+        </article>
+        <article class="help-card">
+          <h4>📌 How do I highlight or close a pin on the map?</h4>
+          <p>Click any Tracked Fix or Pinned Location card (or map pin) to zoom, highlight, and open its popup. Click
+            anywhere outside on the map, click <strong>×</strong>, or click the highlighted card again to close both.
+          </p>
+        </article>
+        <article class="help-card">
+          <h4>📊 Which file formats can I export?</h4>
+          <p>Click <strong>Export ▾</strong> in the top bar to download your timeline and pins in <strong>Excel
+              (.xls)</strong>, <strong>CSV (.csv)</strong>, <strong>JSON</strong>, <strong>GeoJSON</strong>,
+            <strong>GPX</strong>, or <strong>KML</strong>.
+          </p>
+        </article>
+        <article class="help-card">
+          <h4>🚀 Why does GeoTimeline open the tracker automatically?</h4>
+          <p>Once you create or restore a profile, GeoTimeline remembers your account and opens the Live Tracker
+            directly on future visits. Only new or reset users see this welcome page.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Owner & Support Section -->
+    <section class="owner-section" id="owner">
+      <div class="owner-card">
+        <div class="owner-left">
+          <div class="owner-avatar" aria-hidden="true">BC</div>
+          <div>
+            <span class="info-eyebrow">PROJECT OWNER &amp; SUPPORT</span>
+            <h3>Bhargav Chintha</h3>
+            <p class="tiny-meta">Creator &amp; Maintainer of GeoTimeline — Live Location &amp; Coordinate Timeline
+              Platform.</p>
+          </div>
+        </div>
+        <div class="owner-actions">
+          <a class="owner-email-pill" href="mailto:bhargavchintha123@gmail.com">
+            <span>✉</span>
+            <span>bhargavchintha123@gmail.com</span>
+          </a>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnCopyOwnerEmail">Copy Email</button>
         </div>
       </div>
     </section>
   </main>
 
-  <!-- Profile Details Modal (Triggered on Launch Tracker) -->
+  <footer class="landing-footer">
+    <span>GeoTimeline • Live Coordinate &amp; Timeline Tracker</span>
+    <span>Contact: <a href="mailto:bhargavchintha123@gmail.com">bhargavchintha123@gmail.com</a></span>
+  </footer>
+
+  <!-- Profile Details / Login with Unique ID Modal -->
   <div class="modal-backdrop hidden" id="landingProfileModal">
-    <div class="modal page-enter">
-      <h3>Create Your Profile</h3>
-      <p class="tiny-meta">Enter your profile details (minimum 3 characters) before launching the live tracker.</p>
-      <label class="modal-field">
-        <span>Your Name * (min 3 characters)</span>
-        <input type="text" id="landingProfileName" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
-      </label>
-      <label class="modal-field">
-        <span>Phone / Email / Handle (optional)</span>
-        <input type="text" id="landingProfileContact" placeholder="e.g. +91 98... or @rahul" />
-      </label>
-      <label class="modal-field">
-        <span>Badge Color</span>
-        <div class="color-swatches" id="landingProfileColors">
-          <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"></button>
-          <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"></button>
-          <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
-          <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"></button>
-          <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
-          <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+    <div class="modal page-enter" style="width:410px;">
+      <h3>Get Started with GeoTimeline</h3>
+      <p class="tiny-meta">Create a new profile or sign in using your existing Unique ID.</p>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab-btn active" id="tabLandingCreateBtn">Create Profile</button>
+        <button type="button" class="modal-tab-btn" id="tabLandingRestoreBtn">Login with Unique ID</button>
+      </div>
+
+      <div id="landingCreatePane">
+        <label class="modal-field">
+          <span>Your Name * (min 3 characters)</span>
+          <input type="text" id="landingProfileName" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
+        </label>
+        <label class="modal-field">
+          <span>Phone / Email / Handle (optional)</span>
+          <input type="text" id="landingProfileContact" placeholder="e.g. +91 98... or @rahul" />
+        </label>
+        <div class="modal-field">
+          <span>Badge Color &amp; Gradients</span>
+          <div class="color-swatches" id="landingProfileColors">
+            <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"
+              title="Royal Blue"></button>
+            <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"
+              title="Emerald"></button>
+            <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"
+              title="Amber"></button>
+            <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"
+              title="Pink"></button>
+            <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"
+              title="Violet"></button>
+            <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"
+              title="Cyan"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f97316, #ec4899)"
+              style="background:linear-gradient(135deg, #f97316, #ec4899)" title="Sunset Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #06b6d4, #2563eb)"
+              style="background:linear-gradient(135deg, #06b6d4, #2563eb)" title="Ocean Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #10b981, #3b82f6)"
+              style="background:linear-gradient(135deg, #10b981, #3b82f6)" title="Aurora Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #8b5cf6, #ec4899)"
+              style="background:linear-gradient(135deg, #8b5cf6, #ec4899)" title="Royal Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f59e0b, #ef4444)"
+              style="background:linear-gradient(135deg, #f59e0b, #ef4444)" title="Solar Gradient"></button>
+          </div>
+          <div class="custom-color-bar">
+            <div class="custom-pickers-group">
+              <span class="badge-preview-dot is-two-char" id="landingBadgePreview" style="background:#2563eb">BA</span>
+              <label class="color-well" title="Primary color">
+                <input type="color" id="landingCustomColorA" value="#2563eb" aria-label="Custom color 1" />
+              </label>
+              <label class="color-well hidden" id="landingColorWellB" title="Secondary gradient color">
+                <input type="color" id="landingCustomColorB" value="#06b6d4" aria-label="Custom gradient color 2" />
+              </label>
+            </div>
+            <div class="color-mode-pills">
+              <button type="button" class="mode-pill-btn is-active" id="btnLandingApplySolid">
+                <span class="mode-pill-dot solid-dot" aria-hidden="true"></span>
+                <span>Solid</span>
+              </button>
+              <button type="button" class="mode-pill-btn" id="btnLandingApplyGradient">
+                <span class="mode-pill-dot grad-dot" aria-hidden="true"></span>
+                <span>Gradient</span>
+              </button>
+            </div>
+          </div>
         </div>
-      </label>
-      <div class="modal-actions modal-actions-split">
-        <button type="button" class="btn-secret-a" id="btnLandingProfileAdminA" aria-label="A">A</button>
-        <button type="button" class="btn btn-ghost" id="btnCloseLandingProfile">Close</button>
-        <button class="btn btn-primary" id="btnSaveAndLaunch">Save &amp; Launch →</button>
+        <div class="modal-actions modal-actions-split">
+          <button type="button" class="btn-secret-a" id="btnLandingProfileAdminA" aria-label="BA">BA</button>
+          <button type="button" class="btn btn-ghost" id="btnCloseLandingProfile">Close</button>
+          <button class="btn btn-primary" id="btnSaveAndLaunch">Save &amp; Launch →</button>
+        </div>
+      </div>
+
+      <div id="landingRestorePane" class="hidden">
+        <label class="modal-field">
+          <span>Your Unique ID (e.g. BA-13BA01 or usr_...)</span>
+          <input type="text" id="landingRestoreIdInput" placeholder="Enter BA-XXXXXX or usr_..." />
+        </label>
+        <p class="tiny-meta" style="margin-top:8px;">Sign in with your Unique ID to load your saved profile and full
+          timeline history.</p>
+        <div class="modal-actions modal-actions-split">
+          <button type="button" class="btn btn-ghost" id="btnCloseLandingRestore">Close</button>
+          <button type="button" class="btn btn-primary" id="btnLandingRestoreSubmit">Restore &amp; Launch →</button>
+        </div>
       </div>
     </div>
   </div>
@@ -211,7 +401,24 @@
       </label>
       <label class="modal-field">
         <span>Password</span>
-        <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+        <div class="password-input-wrap">
+          <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password"
+            autocomplete="current-password" />
+          <button type="button" class="btn-toggle-eye" id="btnToggleSiteAdminPwd" aria-label="Show password"
+            title="Show password">
+            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
+            </svg>
+          </button>
+        </div>
       </label>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btnCancelSiteAdminLogin">Cancel</button>
@@ -220,19 +427,13 @@
     </div>
   </div>
 
-  <!-- Bottom-Right Pop Notification with Close Button -->
-  <div class="toast hidden" id="toast" role="status" aria-live="polite" style="bottom:24px;">
-    <span class="toast-dot" aria-hidden="true"></span>
-    <span class="toast-msg" id="toastMsg"></span>
-    <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
-  </div>
-
   <!-- Install Help Modal -->
   <div class="modal-backdrop hidden" id="landingInstallModal">
     <div class="modal">
       <h3>Download &amp; Install GeoTimeline</h3>
       <p class="tiny-meta" style="margin-top:8px;line-height:1.55;">
-        <strong>Chrome / Edge / Android:</strong> Open the browser menu (⋮) and choose <strong>Install GeoTimeline</strong>.<br/><br/>
+        <strong>Chrome / Edge / Android:</strong> Open the browser menu (⋮) and choose <strong>Install
+          GeoTimeline</strong>.<br /><br />
         <strong>iOS Safari:</strong> Tap <strong>Share</strong> (□↑) and select <strong>Add to Home Screen</strong>.
       </p>
       <div class="modal-actions">
@@ -241,6 +442,28 @@
     </div>
   </div>
 
+  <!-- Draggable 4D Animated Spatial Location Orb -->
+  <button type="button" class="landing-locate-4d" id="landingLocate4dBtn"
+    title="Drag anywhere • Click to detect your live GPS coordinates"
+    aria-label="Locate Me — Detect current live GPS coordinates">
+    <span class="locate-4d-aura" aria-hidden="true"></span>
+    <span class="locate-4d-shell" aria-hidden="true"></span>
+    <span class="locate-4d-tesseract" aria-hidden="true">
+      <span class="locate-4d-ring ring-4d-x"></span>
+      <span class="locate-4d-ring ring-4d-y"></span>
+      <span class="locate-4d-ring ring-4d-z"></span>
+      <span class="locate-4d-core"></span>
+    </span>
+  </button>
+
+  <!-- Top-Right Pop Notification with Close Button -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite">
+    <span class="toast-dot" aria-hidden="true"></span>
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
+  </div>
+
   <script type="module" src="/landing.js"></script>
 </body>
+
 </html>

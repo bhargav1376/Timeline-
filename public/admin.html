@@ -57,6 +57,7 @@
 
       <div class="menu-actions">
         <button class="btn btn-sm btn-primary" id="btnShowAllUsers">All Users</button>
+        <button type="button" class="btn btn-sm btn-install" id="btnAdminExportMenu">⬇ Export</button>
         <a class="btn btn-sm btn-ghost" href="/tracker">← Tracker</a>
         <button class="btn btn-sm btn-ghost" id="adminThemeToggle">☀ Light</button>
         <button class="btn btn-sm btn-danger hidden" id="btnAdminLogout">Logout</button>
@@ -82,8 +83,24 @@
           <div class="feed-header">
             <h3 id="adminTimelineTitle">Select a User Timeline</h3>
             <div class="feed-header-right">
+              <button type="button" class="mini-btn hidden" id="btnAdminToggleSelectedTrack" title="Start or stop tracking for this user"></button>
               <span class="tiny-meta" id="adminTimelineMeta">—</span>
+              <button type="button" class="mini-btn" id="btnTimelineExportPanel" title="Export selected user timeline">⬇ Export</button>
               <button type="button" class="mini-btn" id="btnAdminExpandTimeline" title="View timeline in full screen">⛶ Full</button>
+            </div>
+          </div>
+          <div class="summary-grid" id="adminUserSummaryGrid" style="margin-bottom:8px;">
+            <div class="stat-box">
+              <span class="stat-label">Tracked</span>
+              <strong class="stat-value" id="adminStatPoints">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Pinned</span>
+              <strong class="stat-value" id="adminStatPins">0</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Distance</span>
+              <strong class="stat-value" id="adminStatDistance">0 m</strong>
             </div>
           </div>
           <div class="pins-list" id="adminUserPins" style="margin-bottom:8px;"></div>
@@ -110,23 +127,23 @@
     </main>
   </div>
 
-  <!-- Bottom-Right Pop Notification -->
-  <div class="toast hidden" id="toast" role="status" aria-live="polite" style="bottom:20px;">
+  <!-- Top-Left Pop Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite">
     <span class="toast-dot" aria-hidden="true"></span>
     <span class="toast-msg" id="toastMsg"></span>
     <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
   </div>
 
-  <!-- Bottom-Right Confirmation Pop Card -->
-  <div class="toast toast-confirm hidden" id="confirmToast" role="alertdialog" aria-modal="false" style="bottom:20px;">
+  <!-- Top-Left Confirmation Pop Card -->
+  <div class="toast toast-confirm hidden" id="confirmToast" role="alertdialog" aria-modal="false">
     <div class="toast-confirm-head">
       <span class="toast-dot toast-confirm-dot" aria-hidden="true"></span>
       <span class="toast-msg" id="confirmToastMsg"></span>
       <button type="button" class="toast-close" id="confirmToastCloseBtn" aria-label="Close">×</button>
     </div>
     <div class="toast-confirm-actions">
-      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">Cancel</button>
-      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Delete</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">No</button>
+      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Yes</button>
     </div>
   </div>
 
@@ -147,6 +164,64 @@
     </div>
   </div>
 
+  <!-- Export User Data Panel Modal -->
+  <div class="modal-backdrop hidden" id="adminExportModal">
+    <div class="modal export-panel-modal page-enter">
+      <h3>Export Timeline Data</h3>
+      <p class="tiny-meta">Choose the user, date scope, and file format to download.</p>
+      <label class="modal-field">
+        <span>User Account</span>
+        <select id="adminExportUserSelect"></select>
+      </label>
+      <label class="modal-field">
+        <span>Date Scope</span>
+        <select id="adminExportDateSelect">
+          <option value="active">Active Date</option>
+          <option value="all">All Recorded Days</option>
+        </select>
+      </label>
+      <div class="export-user-banner">
+        <strong id="adminExportUserNameBadge">All Users</strong>
+        <span class="export-file-preview" id="adminExportFilePreview">all-users-timeline-all.&lt;ext&gt;</span>
+      </div>
+      <div class="export-format-grid" id="adminExportFormatsGrid">
+        <button type="button" class="export-format-btn" data-export="excel">
+          <strong>📊 Excel (.xls)</strong>
+          <span>Sheets for Fixes &amp; Pins</span>
+        </button>
+        <button type="button" class="export-format-btn" data-export="csv">
+          <strong>📄 CSV (.csv)</strong>
+          <span>Spreadsheet / Excel ready</span>
+        </button>
+        <button type="button" class="export-format-btn" data-export="json">
+          <strong>{ } JSON (.json)</strong>
+          <span>Full raw coordinates &amp; pins</span>
+        </button>
+        <button type="button" class="export-format-btn" data-export="geojson">
+          <strong>🗺️ GeoJSON</strong>
+          <span>Visits &amp; trip paths</span>
+        </button>
+        <button type="button" class="export-format-btn" data-export="gpx">
+          <strong>🛰️ GPX (.gpx)</strong>
+          <span>Standard GPS track log</span>
+        </button>
+        <button type="button" class="export-format-btn" data-export="kml">
+          <strong>🌍 KML (.kml)</strong>
+          <span>Google Earth placemarks</span>
+        </button>
+      </div>
+      <div class="export-progress-wrap hidden" id="adminExportProgressWrap">
+        <div class="tiny-meta" id="adminExportProgressText">Preparing download…</div>
+        <div class="export-progress-track">
+          <div class="export-progress-fill"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="btnCloseAdminExportModal">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Console Login Modal (ID + Password validated against .env) -->
   <div class="modal-backdrop hidden" id="adminLoginModal">
     <div class="modal page-enter">
@@ -158,7 +233,20 @@
       </label>
       <label class="modal-field">
         <span>Password</span>
-        <input type="password" id="adminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+        <div class="password-input-wrap">
+          <input type="password" id="adminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+          <button type="button" class="btn-toggle-eye" id="btnToggleAdminPwd" aria-label="Show password" title="Show password">
+            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+              <line x1="1" y1="1" x2="23" y2="23"/>
+            </svg>
+          </button>
+        </div>
       </label>
       <div class="modal-actions">
         <a class="btn btn-ghost" href="/tracker">Back to Tracker</a>

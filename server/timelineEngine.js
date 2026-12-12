@@ -474,6 +474,167 @@ ${trkpts}
 `;
 }
 
+function escapeCsvCell(val) {
+  const s = val === null || val === undefined ? '' : String(val);
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function toCSV(points, pins = []) {
+  const sorted = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const lines = [
+    'Type,Name,Date,Timestamp,Latitude,Longitude,Accuracy_m,Altitude_m,Speed_kmh,Address,Google_Maps_URL',
+  ];
+  for (const pin of pins) {
+    lines.push(
+      [
+        'Pinned Location',
+        pin.name || 'Pin',
+        toDateKey(pin.timestamp),
+        pin.timestamp || '',
+        pin.lat,
+        pin.lng,
+        pin.accuracy ?? '',
+        pin.altitude ?? '',
+        '',
+        pin.address || '',
+        `https://www.google.com/maps?q=${pin.lat},${pin.lng}`,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+  for (const p of sorted) {
+    const speedKmh = p.speed !== null && p.speed !== undefined ? (Number(p.speed) * 3.6).toFixed(1) : '';
+    lines.push(
+      [
+        'Tracked Fix',
+        p.label || p.source || 'gps',
+        toDateKey(p.timestamp),
+        p.timestamp || '',
+        p.lat,
+        p.lng,
+        p.accuracy ?? '',
+        p.altitude ?? '',
+        speedKmh,
+        p.address || '',
+        `https://www.google.com/maps?q=${p.lat},${p.lng}`,
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    );
+  }
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}
+
+function toExcelXml(points, pins = [], title = 'GeoTimeline Export') {
+  const sorted = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const cell = (val, type = 'String', styleId = '') => {
+    const styleAttr = styleId ? ` ss:StyleID="${styleId}"` : '';
+    if (type === 'Number' && Number.isFinite(Number(val))) {
+      return `<Cell${styleAttr}><Data ss:Type="Number">${Number(val)}</Data></Cell>`;
+    }
+    return `<Cell${styleAttr}><Data ss:Type="String">${escapeXml(val === null || val === undefined ? '' : String(val))}</Data></Cell>`;
+  };
+  const headerRow = (cols) => `<Row>${cols.map((c) => cell(c, 'String', 'Header')).join('')}</Row>`;
+
+  const timelineRows = sorted
+    .map((p) => {
+      const speedKmh = p.speed !== null && p.speed !== undefined ? Number((Number(p.speed) * 3.6).toFixed(1)) : '';
+      return `<Row>${[
+        cell(toDateKey(p.timestamp)),
+        cell(p.timestamp || ''),
+        cell(p.lat, 'Number'),
+        cell(p.lng, 'Number'),
+        p.accuracy !== null && p.accuracy !== undefined ? cell(p.accuracy, 'Number') : cell(''),
+        p.altitude !== null && p.altitude !== undefined ? cell(p.altitude, 'Number') : cell(''),
+        speedKmh !== '' ? cell(speedKmh, 'Number') : cell(''),
+        cell(p.address || ''),
+        cell(`https://www.google.com/maps?q=${p.lat},${p.lng}`),
+      ].join('')}</Row>`;
+    })
+    .join('\n');
+
+  const pinRows = pins
+    .map((pin) =>
+      `<Row>${[
+        cell(pin.name || 'Pin'),
+        cell(pin.category || 'pin'),
+        cell(toDateKey(pin.timestamp)),
+        cell(pin.timestamp || ''),
+        cell(pin.lat, 'Number'),
+        cell(pin.lng, 'Number'),
+        cell(pin.address || ''),
+        cell(`https://www.google.com/maps?q=${pin.lat},${pin.lng}`),
+      ].join('')}</Row>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <DocumentProperties xmlns="urn:schemas-microsoft-com:office:office">
+    <Title>${escapeXml(title)}</Title>
+  </DocumentProperties>
+  <Styles>
+    <Style ss:ID="Header">
+      <Font ss:Bold="1" ss:Color="#FFFFFF"/>
+      <Interior ss:Color="#1E3A8A" ss:Pattern="Solid"/>
+    </Style>
+  </Styles>
+  <Worksheet ss:Name="Coordinate Timeline">
+    <Table>
+      ${headerRow(['Date', 'Timestamp', 'Latitude', 'Longitude', 'Accuracy (m)', 'Altitude (m)', 'Speed (km/h)', 'Address', 'Google Maps URL'])}
+      ${timelineRows}
+    </Table>
+  </Worksheet>
+  <Worksheet ss:Name="Pinned Locations">
+    <Table>
+      ${headerRow(['Name', 'Category', 'Date', 'Timestamp', 'Latitude', 'Longitude', 'Address', 'Google Maps URL'])}
+      ${pinRows}
+    </Table>
+  </Worksheet>
+</Workbook>
+`;
+}
+
+function toKML(points, pins = [], name = 'GeoTimeline Export') {
+  const sorted = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  const coordsText = sorted.map((p) => `${p.lng},${p.lat},${p.altitude || 0}`).join(' ');
+  const pinPlacemarks = pins
+    .map(
+      (pin) => `    <Placemark>
+      <name>${escapeXml(pin.name || 'Pinned Spot')}</name>
+      <description>${escapeXml(`${pin.timestamp || ''} | ${pin.address || ''}`)}</description>
+      <Point><coordinates>${pin.lng},${pin.lat},${pin.altitude || 0}</coordinates></Point>
+    </Placemark>`
+    )
+    .join('\n');
+  const fixPlacemarks = sorted
+    .map(
+      (p, idx) => `    <Placemark>
+      <name>${escapeXml(p.label || `Fix #${idx + 1} (${p.timestamp || ''})`)}</name>
+      <description>${escapeXml(p.address || `${p.lat}, ${p.lng}`)}</description>
+      <Point><coordinates>${p.lng},${p.lat},${p.altitude || 0}</coordinates></Point>
+    </Placemark>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>${escapeXml(name)}</name>
+    ${coordsText ? `<Placemark><name>Tracked Route</name><LineString><coordinates>${coordsText}</coordinates></LineString></Placemark>` : ''}
+${pinPlacemarks}
+${fixPlacemarks}
+  </Document>
+</kml>
+`;
+}
+
 module.exports = {
   haversineDistance,
   formatDMS,
@@ -484,4 +645,7 @@ module.exports = {
   buildDayIndex,
   toGeoJSON,
   toGPX,
+  toCSV,
+  toExcelXml,
+  toKML,
 };

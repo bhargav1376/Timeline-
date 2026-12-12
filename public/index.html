@@ -80,23 +80,25 @@
       <!-- Theme, Profile, Install App & Export Actions -->
       <div class="menu-actions">
         <button class="btn btn-sm btn-profile" id="btnProfile" title="Create or edit your profile">
-          <span class="profile-avatar-dot" id="profileAvatarDot">?</span>
+          <span class="profile-avatar-dot is-two-char" id="profileAvatarDot">BA</span>
           <span id="profileNameChip">Profile</span>
         </button>
-        <button class="btn btn-sm btn-install" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
-          ⬇ App
+        <button class="btn btn-sm btn-install btn-install-highlight" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
+          <span class="install-arrow" aria-hidden="true">⬇</span>
+          <span>App</span>
         </button>
-        <a class="btn btn-sm btn-ghost" href="/" title="Home Page">Home</a>
         <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
         <div class="dropdown">
-          <button class="btn btn-sm btn-ghost" id="btnExportMenu">Export ▾</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu">Export ▾</button>
           <div class="dropdown-menu hidden" id="exportDropdown">
-            <button data-export="json">Export JSON</button>
-            <button data-export="geojson">Export GeoJSON</button>
-            <button data-export="gpx">Export GPX</button>
+            <button type="button" data-export="excel">Export Excel (.xls)</button>
+            <button type="button" data-export="csv">Export CSV (.csv)</button>
+            <button type="button" data-export="json">Export JSON (.json)</button>
+            <button type="button" data-export="geojson">Export GeoJSON</button>
+            <button type="button" data-export="gpx">Export GPX (.gpx)</button>
+            <button type="button" data-export="kml">Export KML (.kml)</button>
           </div>
         </div>
-        <button type="button" class="btn-secret-a" id="btnTrackerAdminA" aria-label="A">A</button>
       </div>
     </header>
 
@@ -108,10 +110,20 @@
         <section class="card tracker-card">
           <div class="tracker-header">
             <div class="live-pill-title">
-              <span class="pulse-dot-inline"></span>
+              <span class="pulse-dot-inline" id="trackerPulseDot"></span>
               <h2>Live Exact Location</h2>
             </div>
-            <span class="tiny-meta" id="lastFixTime">Waiting for fix…</span>
+            <div class="tracker-header-right">
+              <button
+                type="button"
+                class="btn-track-toggle is-running"
+                id="btnToggleTracking"
+                title="Stop or start automatic live GPS tracking"
+              >
+                ⏹ Stop
+              </button>
+              <span class="tiny-meta" id="lastFixTime">Waiting for fix…</span>
+            </div>
           </div>
 
           <div class="live-details-grid">
@@ -253,8 +265,8 @@
       <button type="button" class="toast-close" id="confirmToastCloseBtn" aria-label="Close">×</button>
     </div>
     <div class="toast-confirm-actions">
-      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">Cancel</button>
-      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Delete</button>
+      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">No</button>
+      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Yes</button>
     </div>
   </div>
 
@@ -286,34 +298,82 @@
     </div>
   </div>
 
-  <!-- Create / Edit User Profile Modal -->
+  <!-- Create / Edit User Profile or Login with Unique ID Modal -->
   <div class="modal-backdrop hidden" id="profileModal">
-    <div class="modal">
-      <h3>Create Your Profile</h3>
-      <p class="tiny-meta">Enter a name (at least 3 characters) to personalize and save your live timeline.</p>
-      <label class="modal-field">
-        <span>Your Name * (min 3 characters)</span>
-        <input type="text" id="profileNameInput" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
-      </label>
-      <label class="modal-field">
-        <span>Phone / Email / Handle (optional)</span>
-        <input type="text" id="profileContactInput" placeholder="e.g. +91 98... or @rahul" />
-      </label>
-      <label class="modal-field">
-        <span>Badge Color</span>
-        <div class="color-swatches" id="profileColorSwatches">
-          <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"></button>
-          <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"></button>
-          <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"></button>
-          <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"></button>
-          <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"></button>
-          <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"></button>
+    <div class="modal" style="width:400px;">
+      <h3>Your Account Profile</h3>
+      <p class="tiny-meta">Create a profile, customize your badge, or sign in with your Unique ID.</p>
+      <p class="tiny-meta hidden" id="profileIdBadge" style="margin-top:6px;color:#60a5fa;font-family:var(--mono);"></p>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="modal-tab-btn active" id="tabProfileCreateBtn">Profile Details</button>
+        <button type="button" class="modal-tab-btn" id="tabProfileRestoreBtn">Login with Unique ID</button>
+      </div>
+
+      <div id="profileCreatePane">
+        <label class="modal-field">
+          <span>Your Name * (min 3 characters)</span>
+          <input type="text" id="profileNameInput" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
+        </label>
+        <label class="modal-field">
+          <span>Phone / Email / Handle (optional)</span>
+          <input type="text" id="profileContactInput" placeholder="e.g. +91 98... or @rahul" />
+        </label>
+        <div class="modal-field">
+          <span>Badge Color &amp; Gradients</span>
+          <div class="color-swatches" id="profileColorSwatches">
+            <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb" title="Royal Blue"></button>
+            <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981" title="Emerald"></button>
+            <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b" title="Amber"></button>
+            <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899" title="Pink"></button>
+            <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6" title="Violet"></button>
+            <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4" title="Cyan"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f97316, #ec4899)" style="background:linear-gradient(135deg, #f97316, #ec4899)" title="Sunset Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #06b6d4, #2563eb)" style="background:linear-gradient(135deg, #06b6d4, #2563eb)" title="Ocean Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #10b981, #3b82f6)" style="background:linear-gradient(135deg, #10b981, #3b82f6)" title="Aurora Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #8b5cf6, #ec4899)" style="background:linear-gradient(135deg, #8b5cf6, #ec4899)" title="Royal Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f59e0b, #ef4444)" style="background:linear-gradient(135deg, #f59e0b, #ef4444)" title="Solar Gradient"></button>
+          </div>
+          <div class="custom-color-bar">
+            <div class="custom-pickers-group">
+              <span class="badge-preview-dot is-two-char" id="profileBadgePreview" style="background:#2563eb">BA</span>
+              <label class="color-well" title="Primary color">
+                <input type="color" id="profileCustomColorA" value="#2563eb" aria-label="Custom color 1" />
+              </label>
+              <label class="color-well hidden" id="profileColorWellB" title="Secondary gradient color">
+                <input type="color" id="profileCustomColorB" value="#06b6d4" aria-label="Custom gradient color 2" />
+              </label>
+            </div>
+            <div class="color-mode-pills">
+              <button type="button" class="mode-pill-btn is-active" id="btnProfileApplySolid">
+                <span class="mode-pill-dot solid-dot" aria-hidden="true"></span>
+                <span>Solid</span>
+              </button>
+              <button type="button" class="mode-pill-btn" id="btnProfileApplyGradient">
+                <span class="mode-pill-dot grad-dot" aria-hidden="true"></span>
+                <span>Gradient</span>
+              </button>
+            </div>
+          </div>
         </div>
-      </label>
-      <div class="modal-actions modal-actions-split">
-        <button type="button" class="btn-secret-a" id="btnProfileAdminA" aria-label="A">A</button>
-        <button class="btn btn-ghost hidden" id="btnCancelProfileModal">Close</button>
-        <button class="btn btn-primary" id="btnSaveProfileModal">Save Profile</button>
+        <div class="modal-actions modal-actions-split">
+          <button type="button" class="btn-secret-a" id="btnProfileAdminA" aria-label="BA">BA</button>
+          <button type="button" class="btn btn-ghost hidden" id="btnSwitchNewProfile">+ New User</button>
+          <button class="btn btn-ghost hidden" id="btnCancelProfileModal">Close</button>
+          <button class="btn btn-primary" id="btnSaveProfileModal">Save Profile</button>
+        </div>
+      </div>
+
+      <div id="profileRestorePane" class="hidden">
+        <label class="modal-field">
+          <span>Enter Unique ID (e.g. BA-13BA01 or usr_...)</span>
+          <input type="text" id="profileRestoreIdInput" placeholder="BA-13BA01 or usr_..." />
+        </label>
+        <p class="tiny-meta" style="margin-top:8px;">Sign in with your Unique ID to restore your exact account, coordinates, pins, and full timeline.</p>
+        <div class="modal-actions modal-actions-split">
+          <button type="button" class="btn btn-ghost" id="btnCancelRestoreModal">Close</button>
+          <button type="button" class="btn btn-primary" id="btnRestoreProfileById">Restore Account →</button>
+        </div>
       </div>
     </div>
   </div>
@@ -346,7 +406,20 @@
       </label>
       <label class="modal-field">
         <span>Password</span>
-        <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+        <div class="password-input-wrap">
+          <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
+          <button type="button" class="btn-toggle-eye" id="btnToggleSiteAdminPwd" aria-label="Show password" title="Show password">
+            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+              <line x1="1" y1="1" x2="23" y2="23"/>
+            </svg>
+          </button>
+        </div>
       </label>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" id="btnCancelSiteAdminLogin">Cancel</button>

@@ -34,7 +34,9 @@ const state = {
   selectedUserTimeline: null,
   selectedPointId: null,
   selectedPinId: null,
-  openSelectedPopupOnce: false,
+  keepSelectedPopupOpen: false,
+  autoPanPopupOnce: false,
+  isRebuildingOverlays: false,
   fullViewMode: null,
   activeDate: getTodayDateKey(),
   theme: 'dark',
@@ -61,6 +63,11 @@ function formatTime(iso) {
     minute: '2-digit',
     second: '2-digit',
   });
+}
+
+function formatDistance(meters) {
+  if (!meters || meters < 1000) return `${Math.round(meters || 0)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
 }
 
 function escapeHtml(text) {
@@ -117,6 +124,32 @@ function showAdminConfirmPop(msg) {
   });
 }
 
+async function toggleAdminUserTracking(userId, userName, nextActive) {
+  if (!state.authenticated || !userId) return;
+  try {
+    const resp = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/tracking`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+      body: JSON.stringify({ active: nextActive }),
+    });
+    if (resp.status === 401) {
+      showLoginGate('Session expired. Please sign in again.');
+      return;
+    }
+    if (!resp.ok) {
+      showAdminToast('Failed to update user tracking status');
+      return;
+    }
+    await fetchUsers();
+    if (state.selectedUserId === userId) {
+      await loadSelectedUserTimeline(false);
+    }
+    showAdminToast(`${nextActive ? 'Started' : 'Stopped'} tracking for ${userName || userId}`);
+  } catch {
+    showAdminToast('Could not update tracking status');
+  }
+}
+
 async function deleteAdminUser(userId, userName) {
   const confirmed = await showAdminConfirmPop(
     `Delete user "${userName}" and all their tracked coordinates and pins?`
@@ -152,6 +185,14 @@ function showLoginGate(message = '') {
     state.pollTimer = null;
   }
   el('btnAdminLogout').classList.add('hidden');
+  const pwdInput = el('adminPasswordInput');
+  const toggleBtn = el('btnToggleAdminPwd');
+  if (pwdInput) pwdInput.type = 'password';
+  if (toggleBtn) {
+    toggleBtn.classList.remove('is-visible');
+    toggleBtn.setAttribute('aria-label', 'Show password');
+    toggleBtn.setAttribute('title', 'Show password');
+  }
   el('adminLoginModal').classList.remove('hidden');
   if (message) {
     showAdminToast(message);
@@ -221,6 +262,11 @@ function initMap() {
   }).addTo(state.map);
   state.usersLayer = L.layerGroup().addTo(state.map);
   state.timelineLayer = L.layerGroup().addTo(state.map);
+  state.map.on('click', () => {
+    if (state.selectedPointId || state.selectedPinId) {
+      clearAdminAllSelections();
+    }
+  });
 }
 
 async function fetchUsers() {
@@ -256,16 +302,20 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
   });
 
   const initial = (u.name || 'U').trim()[0].toUpperCase();
+  const codeBadge = u.userCode ? ` <span class="tiny-meta" style="font-family:var(--mono);opacity:0.85;">(${escapeHtml(u.userCode)})</span>` : '';
+  const isRunning = u.trackingActive !== false;
+  const statusPill = `<span class="admin-track-pill ${isRunning ? 'is-running' : 'is-stopped'}"><span class="admin-track-dot"></span>${isRunning ? 'Running' : 'Stopped'}</span>`;
   card.innerHTML = `
     <div class="admin-user-head">
       <div class="admin-user-ident">
         <span class="profile-avatar-dot" style="background:${escapeHtml(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</span>
         <div style="min-width:0">
-          <div class="admin-user-name">${escapeHtml(u.name)}</div>
+          <div class="admin-user-name">${escapeHtml(u.name)}${codeBadge}${statusPill}</div>
           <div class="tiny-meta">${u.contact ? escapeHtml(u.contact) : `${u.pointCount} fixes • ${u.pinCount} pins`}</div>
         </div>
       </div>
       <div class="segment-actions">
+        <button class="mini-btn ${isRunning ? 'mini-btn-stop' : 'mini-btn-start'}" type="button" data-toggle-track="${escapeHtml(u.id)}" title="${isRunning ? 'Stop tracking for this user' : 'Start tracking for this user'}">${isRunning ? '⏹ Stop' : '▶ Start'}</button>
         ${latest ? `<a class="mini-btn" href="${googleMapsUrl(latest.lat, latest.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>` : ''}
         <button class="mini-btn mini-btn-danger" type="button" data-del-user="${escapeHtml(u.id)}" title="Delete user and all their history">✕</button>
       </div>
@@ -279,6 +329,10 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
 
   const link = card.querySelector('a');
   if (link) link.addEventListener('click', (e) => e.stopPropagation());
+  card.querySelector('[data-toggle-track]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAdminUserTracking(u.id, u.name, !isRunning);
+  });
   card.querySelector('[data-del-user]').addEventListener('click', (e) => {
     e.stopPropagation();
     deleteAdminUser(u.id, u.name);
@@ -332,7 +386,10 @@ function renderAllUsersMarkers() {
       `<strong>${escapeHtml(u.name)}</strong><br/>${latest.lat.toFixed(6)}, ${latest.lng.toFixed(6)}${latest.address ? `<br/>${escapeHtml(latest.address)}` : ''}`,
       { direction: 'top' }
     );
-    marker.on('click', () => selectUser(u.id));
+    marker.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      selectUser(u.id);
+    });
   }
 
   if (!state.hasFittedOnce && bounds.length > 0 && !state.selectedUserId) {
@@ -367,9 +424,20 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   state.selectedUserTimeline = data;
 
   const userName = data.user?.name || state.selectedUserId;
+  const userRunning = data.user ? data.user.trackingActive !== false : true;
   el('adminActiveUserLabel').textContent = userName;
   el('adminTimelineTitle').textContent = `${userName}'s Timeline`;
   el('adminTimelineMeta').textContent = `${data.points.length} fixes • ${data.date}`;
+  const headerToggleBtn = el('btnAdminToggleSelectedTrack');
+  if (headerToggleBtn) {
+    headerToggleBtn.classList.remove('hidden', 'mini-btn-stop', 'mini-btn-start');
+    headerToggleBtn.classList.add(userRunning ? 'mini-btn-stop' : 'mini-btn-start');
+    headerToggleBtn.textContent = userRunning ? '⏹ Stop Tracking' : '▶ Start Tracking';
+    headerToggleBtn.title = userRunning ? `Stop tracking for ${userName}` : `Start tracking for ${userName}`;
+  }
+  if (el('adminStatPoints')) el('adminStatPoints').textContent = String((data.points || []).length);
+  if (el('adminStatPins')) el('adminStatPins').textContent = String((data.pins || []).length);
+  if (el('adminStatDistance')) el('adminStatDistance').textContent = formatDistance(data.summary?.totalDistanceMeters || 0);
 
   renderSelectedUserPins(data.pins || []);
   renderSelectedUserTimelineFeed(data.points || []);
@@ -386,17 +454,26 @@ function createAdminPinCardElement(pin, fromFullscreen = false) {
   card.title = `Click to pin & highlight ${pin.name} on map`;
   card.innerHTML = `
     <div class="pin-card-left">
-      <span class="pin-card-icon">📌</span>
+      <span class="pin-card-icon"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span></span>
       <div style="min-width:0">
-        <div class="pin-card-title">${isSelected ? '📍 ' : ''}${escapeHtml(pin.name)}</div>
+        <div class="pin-card-title">${escapeHtml(pin.name)}</div>
         <div class="pin-card-coords">${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</div>
+        ${pin.address ? `<div class="pin-card-addr">${escapeHtml(pin.address)}</div>` : ''}
       </div>
     </div>
     <a class="mini-btn" href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener" style="text-decoration:none;flex-shrink:0;">Maps ↗</a>
   `;
   card.querySelector('a').addEventListener('click', (e) => e.stopPropagation());
   const activate = () => {
-    if (fromFullscreen) closeAdminFullView();
+    if (fromFullscreen) {
+      closeAdminFullView();
+      selectAdminPinnedLocation(pin.id);
+      return;
+    }
+    if (state.selectedPinId === pin.id) {
+      clearAdminAllSelections();
+      return;
+    }
     selectAdminPinnedLocation(pin.id);
   };
   card.addEventListener('click', activate);
@@ -409,6 +486,29 @@ function createAdminPinCardElement(pin, fromFullscreen = false) {
   return card;
 }
 
+function buildAdminSelectedPinBanner(pin) {
+  const coordStr = `${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}`;
+  const banner = document.createElement('div');
+  banner.className = 'selected-fix-banner is-emerald';
+  banner.innerHTML = `
+    <div class="selected-fix-banner-head">
+      <span class="selected-fix-badge"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span> Selected Pin • ${escapeHtml(pin.name)}</span>
+      <div class="segment-actions">
+        <a class="mini-btn" href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
+        <button class="mini-btn" type="button" data-clear-selected-pin title="Deselect pin">✕</button>
+      </div>
+    </div>
+    <div class="selected-fix-coords">${coordStr}</div>
+    ${pin.address ? `<div class="selected-fix-meta">${escapeHtml(pin.address)}</div>` : ''}
+  `;
+  banner.querySelector('a').addEventListener('click', (e) => e.stopPropagation());
+  banner.querySelector('[data-clear-selected-pin]').addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearAdminAllSelections();
+  });
+  return banner;
+}
+
 function renderSelectedUserPins(pins) {
   const container = el('adminUserPins');
   if (pins.length === 0) {
@@ -416,6 +516,10 @@ function renderSelectedUserPins(pins) {
     return;
   }
   container.innerHTML = '';
+  if (state.selectedPinId) {
+    const selectedPin = pins.find((p) => p.id === state.selectedPinId);
+    if (selectedPin) container.appendChild(buildAdminSelectedPinBanner(selectedPin));
+  }
   const ordered = [...pins].sort((a, b) => {
     if (a.id === state.selectedPinId) return -1;
     if (b.id === state.selectedPinId) return 1;
@@ -426,43 +530,56 @@ function renderSelectedUserPins(pins) {
   }
 }
 
-function selectAdminPinnedLocation(pinId) {
-  state.selectedPinId = pinId;
+function clearAdminAllSelections() {
   state.selectedPointId = null;
-  state.openSelectedPopupOnce = true;
+  state.selectedPinId = null;
+  state.keepSelectedPopupOpen = false;
+  state.autoPanPopupOnce = false;
+  if (state.map && typeof state.map.closePopup === 'function') {
+    state.isRebuildingOverlays = true;
+    state.map.closePopup();
+    state.isRebuildingOverlays = false;
+  }
   const pins = state.selectedUserTimeline?.pins || [];
   const points = state.selectedUserTimeline?.points || [];
   renderSelectedUserPins(pins);
-  renderSelectedUserTimelineFeed(points);
-  renderSelectedUserMapPath(points, pins, false);
-  if (el('adminUserPins')) el('adminUserPins').scrollTop = 0;
-
-  const pin = pins.find((p) => p.id === pinId);
-  if (pin && state.map) state.map.setView([pin.lat, pin.lng], 18, { animate: true });
-}
-
-function clearAdminSelectedPoint() {
-  state.selectedPointId = null;
-  const pins = state.selectedUserTimeline?.pins || [];
-  const points = state.selectedUserTimeline?.points || [];
   renderSelectedUserTimelineFeed(points);
   renderSelectedUserMapPath(points, pins, false);
   if (state.fullViewMode === 'timeline') renderAdminFullViewContent();
 }
 
+function selectAdminPinnedLocation(pinId) {
+  state.selectedPinId = pinId;
+  state.selectedPointId = null;
+  state.keepSelectedPopupOpen = true;
+  state.autoPanPopupOnce = false;
+  const pins = state.selectedUserTimeline?.pins || [];
+  const points = state.selectedUserTimeline?.points || [];
+  const pin = pins.find((p) => p.id === pinId);
+  if (pin && state.map) state.map.setView([pin.lat, pin.lng], 18, { animate: false });
+  renderSelectedUserPins(pins);
+  renderSelectedUserTimelineFeed(points);
+  renderSelectedUserMapPath(points, pins, false);
+  if (el('adminUserPins')) el('adminUserPins').scrollTop = 0;
+}
+
+function clearAdminSelectedPoint() {
+  clearAdminAllSelections();
+}
+
 function selectAdminTimelinePoint(pointId) {
   state.selectedPointId = pointId;
   state.selectedPinId = null;
-  state.openSelectedPopupOnce = true;
+  state.keepSelectedPopupOpen = true;
+  state.autoPanPopupOnce = false;
   const pins = state.selectedUserTimeline?.pins || [];
   const points = state.selectedUserTimeline?.points || [];
+  const pt = points.find((p) => p.id === pointId);
+  if (pt && state.map) state.map.setView([pt.lat, pt.lng], 18, { animate: false });
   renderSelectedUserPins(pins);
   renderSelectedUserTimelineFeed(points);
   renderSelectedUserMapPath(points, pins, false);
   if (el('adminTimelineFeed')) el('adminTimelineFeed').scrollTop = 0;
-
-  const pt = points.find((p) => p.id === pointId);
-  if (pt && state.map) state.map.setView([pt.lat, pt.lng], 18, { animate: true });
 }
 
 function buildAdminSelectedFixBanner(pt) {
@@ -471,7 +588,7 @@ function buildAdminSelectedFixBanner(pt) {
   banner.className = 'selected-fix-banner';
   banner.innerHTML = `
     <div class="selected-fix-banner-head">
-      <span class="selected-fix-badge">📍 Pinned Selection • ${formatTime(pt.timestamp)}</span>
+      <span class="selected-fix-badge"><span class="pin-3d-badge" aria-hidden="true"></span> Pinned Selection • ${formatTime(pt.timestamp)}</span>
       <div class="segment-actions">
         <a class="mini-btn" href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
         <button class="mini-btn" type="button" data-clear-selected title="Clear selection">✕</button>
@@ -493,13 +610,21 @@ function createAdminTimelineCardElement(pt, idx, fromFullscreen = false) {
   const card = document.createElement('div');
   card.className = `segment-card ${isSelected ? 'selected' : ''}`;
   card.addEventListener('click', () => {
-    if (fromFullscreen) closeAdminFullView();
+    if (fromFullscreen) {
+      closeAdminFullView();
+      selectAdminTimelinePoint(pt.id);
+      return;
+    }
+    if (state.selectedPointId === pt.id) {
+      clearAdminAllSelections();
+      return;
+    }
     selectAdminTimelinePoint(pt.id);
   });
 
   card.innerHTML = `
     <div class="segment-top">
-      <div class="segment-title">${isSelected ? '📌 ' : ''}${idx === 0 ? 'Latest Position' : 'Tracked Fix'}</div>
+      <div class="segment-title">${isSelected ? '<span class="pin-3d-badge" aria-hidden="true"></span> ' : ''}${idx === 0 ? 'Latest Position' : 'Tracked Fix'}</div>
       <div class="segment-time">${formatTime(pt.timestamp)}</div>
     </div>
     <div class="segment-coords">
@@ -557,102 +682,138 @@ function renderSelectedUserTimelineFeed(points) {
 
 function renderSelectedUserMapPath(points, pins, shouldFit = false) {
   if (!state.timelineLayer) return;
-  state.timelineLayer.clearLayers();
-  if (state.selectedPointMarker) {
-    state.map.removeLayer(state.selectedPointMarker);
-    state.selectedPointMarker = null;
-  }
+  state.isRebuildingOverlays = true;
+  try {
+    state.timelineLayer.clearLayers();
+    if (state.selectedPointMarker) {
+      state.map.removeLayer(state.selectedPointMarker);
+      state.selectedPointMarker = null;
+    }
 
-  const chrono = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
-  const bounds = [];
+    const chrono = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+    const bounds = [];
 
-  if (chrono.length > 1) {
-    const latlngs = chrono.map((p) => {
-      bounds.push([p.lat, p.lng]);
-      return [p.lat, p.lng];
-    });
-    L.polyline(latlngs, { color: '#2563eb', weight: 4, opacity: 0.85 }).addTo(state.timelineLayer);
-  } else if (chrono.length === 1) {
-    bounds.push([chrono[0].lat, chrono[0].lng]);
-  }
-
-  for (const pt of chrono) {
-    const isSelected = state.selectedPointId === pt.id;
-    const dot = L.circleMarker([pt.lat, pt.lng], {
-      radius: isSelected ? 7 : 4,
-      color: isSelected ? '#ffffff' : '#1d4ed8',
-      fillColor: isSelected ? '#f59e0b' : '#60a5fa',
-      fillOpacity: 0.9,
-      weight: isSelected ? 2.5 : 1.5,
-    })
-      .bindTooltip(`${formatTime(pt.timestamp)} • ${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`)
-      .addTo(state.timelineLayer);
-    dot.on('click', () => selectAdminTimelinePoint(pt.id));
-  }
-
-  if (state.selectedPointId) {
-    const pt = points.find((p) => p.id === state.selectedPointId);
-    if (pt) {
-      const pinIcon = L.divIcon({
-        className: '',
-        html: '<div class="selected-spot-pin"><span class="selected-spot-pulse"></span><span class="selected-spot-teardrop"></span></div>',
-        iconSize: [36, 44],
-        iconAnchor: [18, 34],
-        popupAnchor: [0, -32],
+    if (chrono.length > 1) {
+      const latlngs = chrono.map((p) => {
+        bounds.push([p.lat, p.lng]);
+        return [p.lat, p.lng];
       });
-      state.selectedPointMarker = L.marker([pt.lat, pt.lng], {
-        icon: pinIcon,
-        zIndexOffset: 1250,
-      }).addTo(state.map);
+      L.polyline(latlngs, { color: '#2563eb', weight: 4, opacity: 0.85, interactive: false }).addTo(state.timelineLayer);
+    } else if (chrono.length === 1) {
+      bounds.push([chrono[0].lat, chrono[0].lng]);
+    }
 
-      state.selectedPointMarker.bindPopup(
-        `<div style="font-size:12px;line-height:1.45;">
-          <strong>📍 Selected Fix • ${formatTime(pt.timestamp)}</strong><br/>
-          <code>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</code>
-          ${pt.address ? `<br/><span>${escapeHtml(pt.address)}</span>` : ''}
-          <br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
-        </div>`
-      );
-      if (state.openSelectedPopupOnce) {
-        state.openSelectedPopupOnce = false;
-        state.selectedPointMarker.openPopup();
+    let selectedDotRef = null;
+    for (const pt of chrono) {
+      const isSelected = state.selectedPointId === pt.id;
+      const dot = L.circleMarker([pt.lat, pt.lng], {
+        radius: isSelected ? 7 : 4,
+        color: isSelected ? '#ffffff' : '#1d4ed8',
+        fillColor: isSelected ? '#f59e0b' : '#60a5fa',
+        fillOpacity: 0.9,
+        weight: isSelected ? 2.5 : 1.5,
+      })
+        .bindTooltip(`${formatTime(pt.timestamp)} • ${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`)
+        .addTo(state.timelineLayer);
+      dot.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        if (state.selectedPointId === pt.id) clearAdminAllSelections();
+        else selectAdminTimelinePoint(pt.id);
+      });
+      if (isSelected) selectedDotRef = dot;
+    }
+    if (selectedDotRef) selectedDotRef.bringToFront();
+
+    if (state.selectedPointId) {
+      const pt = points.find((p) => p.id === state.selectedPointId);
+      if (pt) {
+        const pinIcon = L.divIcon({
+          className: '',
+          html: '<div class="selected-spot-pin"><span class="selected-spot-pulse"></span><span class="selected-spot-pulse ring-2"></span><span class="selected-spot-dot"></span><span class="selected-spot-marker-3d"><span class="selected-spot-teardrop-3d"><span class="selected-spot-3d-core"></span></span></span></div>',
+          iconSize: [44, 54],
+          iconAnchor: [22, 46],
+          popupAnchor: [0, -48],
+        });
+        state.selectedPointMarker = L.marker([pt.lat, pt.lng], {
+          icon: pinIcon,
+          zIndexOffset: 1250,
+        }).addTo(state.map);
+
+        state.selectedPointMarker.bindPopup(
+          `<div class="geo-popup-card">
+            <span class="geo-popup-title"><span class="pin-3d-badge" aria-hidden="true"></span>Selected Fix • ${formatTime(pt.timestamp)}</span><br/>
+            <code>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</code>
+            ${pt.address ? `<br/><span>${escapeHtml(pt.address)}</span>` : ''}
+            <br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+          </div>`,
+          { autoClose: false, closeOnClick: false, autoPan: false }
+        );
+        state.selectedPointMarker.on('popupclose', () => {
+          if (!state.isRebuildingOverlays && state.selectedPointId === pt.id) {
+            clearAdminAllSelections();
+          }
+        });
+        state.selectedPointMarker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          clearAdminAllSelections();
+        });
+        if (state.keepSelectedPopupOpen) {
+          state.autoPanPopupOnce = false;
+          state.selectedPointMarker.openPopup();
+        }
       }
     }
-  }
 
-  for (const pin of pins) {
-    bounds.push([pin.lat, pin.lng]);
-    const isSelectedPin = state.selectedPinId === pin.id;
-    const icon = L.divIcon({
-      className: '',
-      html: `<div class="visit-pin-badge ${isSelectedPin ? 'is-highlighted' : ''}" style="background:${isSelectedPin ? '#059669' : '#10b981'};">📌</div>`,
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      popupAnchor: [0, -14],
-    });
-    const marker = L.marker([pin.lat, pin.lng], {
-      icon,
-      zIndexOffset: isSelectedPin ? 1200 : 900,
-    })
-      .bindTooltip(`${escapeHtml(pin.name)} — Click to open Maps`)
-      .bindPopup(
-        `<div style="font-size:12px;line-height:1.45;">
-          <strong>📌 ${escapeHtml(pin.name)}</strong><br/>
-          <code>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</code><br/>
-          <a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
-        </div>`
-      )
-      .on('click', () => window.open(googleMapsUrl(pin.lat, pin.lng), '_blank', 'noopener'))
-      .addTo(state.timelineLayer);
-    if (isSelectedPin && state.openSelectedPopupOnce) {
-      state.openSelectedPopupOnce = false;
-      marker.openPopup();
+    for (const pin of pins) {
+      bounds.push([pin.lat, pin.lng]);
+      const isSelectedPin = state.selectedPinId === pin.id;
+      const icon = L.divIcon({
+        className: '',
+        html: `<div class="selected-spot-pin is-emerald ${isSelectedPin ? 'is-highlighted' : ''}"><span class="selected-spot-pulse"></span><span class="selected-spot-pulse ring-2"></span><span class="selected-spot-dot"></span><span class="selected-spot-marker-3d"><span class="selected-spot-teardrop-3d"><span class="selected-spot-3d-core"></span></span></span></div>`,
+        iconSize: [44, 54],
+        iconAnchor: [22, 46],
+        popupAnchor: [0, -48],
+      });
+      const marker = L.marker([pin.lat, pin.lng], {
+        icon,
+        zIndexOffset: isSelectedPin ? 1250 : 900,
+      })
+        .bindTooltip(`${escapeHtml(pin.name)}${pin.address ? ` • ${escapeHtml(pin.address)}` : ''}`)
+        .bindPopup(
+          `<div class="geo-popup-card">
+            <span class="geo-popup-title"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span>${escapeHtml(pin.name)}</span><br/>
+            <code>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</code>
+            ${pin.address ? `<br/><span>${escapeHtml(pin.address)}</span>` : ''}
+            <br/><a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+          </div>`,
+          { autoClose: false, closeOnClick: false, autoPan: false }
+        )
+        .on('popupclose', () => {
+          if (!state.isRebuildingOverlays && state.selectedPinId === pin.id) {
+            clearAdminAllSelections();
+          }
+        })
+        .on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          if (state.selectedPinId === pin.id) {
+            clearAdminAllSelections();
+            return;
+          }
+          selectAdminPinnedLocation(pin.id);
+        })
+        .addTo(state.timelineLayer);
+      if (isSelectedPin && state.keepSelectedPopupOpen) {
+        state.autoPanPopupOnce = false;
+        marker.openPopup();
+      }
     }
-  }
 
-  if (shouldFit && !state.hasFittedSelectedUser && bounds.length > 0) {
-    state.hasFittedSelectedUser = true;
-    state.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17 });
+    if (shouldFit && !state.hasFittedSelectedUser && bounds.length > 0) {
+      state.hasFittedSelectedUser = true;
+      state.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 17 });
+    }
+  } finally {
+    state.isRebuildingOverlays = false;
   }
 }
 
@@ -725,6 +886,8 @@ function clearSelectedUser() {
   state.selectedUserTimeline = null;
   state.selectedPointId = null;
   state.selectedPinId = null;
+  state.keepSelectedPopupOpen = false;
+  state.autoPanPopupOnce = false;
   state.hasFittedSelectedUser = false;
   if (state.selectedPointMarker) {
     state.map?.removeLayer(state.selectedPointMarker);
@@ -733,6 +896,10 @@ function clearSelectedUser() {
   el('adminActiveUserLabel').textContent = 'All Users';
   el('adminTimelineTitle').textContent = 'Select a User Timeline';
   el('adminTimelineMeta').textContent = '—';
+  el('btnAdminToggleSelectedTrack')?.classList.add('hidden');
+  if (el('adminStatPoints')) el('adminStatPoints').textContent = '0';
+  if (el('adminStatPins')) el('adminStatPins').textContent = '0';
+  if (el('adminStatDistance')) el('adminStatDistance').textContent = '0 m';
   el('adminUserPins').innerHTML = '';
   el('adminTimelineFeed').innerHTML = `
     <div class="empty-state">
@@ -787,11 +954,23 @@ function bindEvents() {
     if (e.target === el('adminFullViewModal')) closeAdminFullView();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.fullViewMode) closeAdminFullView();
+    if (e.key !== 'Escape') return;
+    if (state.fullViewMode) closeAdminFullView();
+    else if (state.selectedPointId || state.selectedPinId) clearAdminAllSelections();
   });
   el('btnAdminLogout').addEventListener('click', logoutAdmin);
 
   el('btnAdminLoginSubmit').addEventListener('click', submitAdminLogin);
+  el('btnToggleAdminPwd')?.addEventListener('click', () => {
+    const input = el('adminPasswordInput');
+    const btn = el('btnToggleAdminPwd');
+    if (!input || !btn) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('is-visible', show);
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+  });
   el('adminPasswordInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') submitAdminLogin();
   });
@@ -826,6 +1005,175 @@ function bindEvents() {
     clearTimeout(showAdminToast._t);
     el('toast')?.classList.add('hidden');
   });
+
+  document.addEventListener('click', (e) => {
+    if (state.selectedPointId || state.selectedPinId) {
+      const insideSelectable = e.target.closest(
+        '.pin-card, .segment-card, .selected-fix-banner, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, .leaflet-control, .fullscreen-sheet, .modal, .toast, #map'
+      );
+      if (!insideSelectable) {
+        clearAdminAllSelections();
+      }
+    }
+  });
+
+  el('btnAdminExportMenu')?.addEventListener('click', openAdminExportModal);
+  el('btnTimelineExportPanel')?.addEventListener('click', openAdminExportModal);
+  el('btnAdminToggleSelectedTrack')?.addEventListener('click', () => {
+    const u = state.selectedUserTimeline?.user;
+    if (!u?.id) return;
+    toggleAdminUserTracking(u.id, u.name, !(u.trackingActive !== false));
+  });
+  el('btnCloseAdminExportModal')?.addEventListener('click', () => {
+    el('adminExportModal')?.classList.add('hidden');
+  });
+  el('adminExportModal')?.addEventListener('click', (e) => {
+    if (e.target === el('adminExportModal')) el('adminExportModal')?.classList.add('hidden');
+  });
+  el('adminExportUserSelect')?.addEventListener('change', updateAdminExportPreview);
+  el('adminExportDateSelect')?.addEventListener('change', updateAdminExportPreview);
+  el('adminExportFormatsGrid')?.querySelectorAll('[data-export]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const fmt = btn.getAttribute('data-export');
+      await exportAdminTimeline(fmt);
+    });
+  });
+}
+
+function getExportUserInfo(userId) {
+  if (!userId) return { id: '', name: 'All Users' };
+  const found = state.users.find((u) => u.id === userId);
+  if (found) return { id: found.id, name: found.name || userId };
+  if (state.selectedUserTimeline?.user?.id === userId) {
+    return { id: userId, name: state.selectedUserTimeline.user.name || userId };
+  }
+  return { id: userId, name: userId === 'local_host' ? 'Host Device' : userId };
+}
+
+function makeSlug(text) {
+  return (
+    String(text || 'user')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'user'
+  );
+}
+
+function updateAdminExportPreview() {
+  const userSelect = el('adminExportUserSelect');
+  const dateSelect = el('adminExportDateSelect');
+  const nameBadge = el('adminExportUserNameBadge');
+  const filePreview = el('adminExportFilePreview');
+  if (!userSelect || !dateSelect || !nameBadge || !filePreview) return;
+
+  const userInfo = getExportUserInfo(userSelect.value);
+  const datePart = dateSelect.value === 'all' ? 'all' : state.activeDate || 'all';
+  nameBadge.textContent = userInfo.id ? `User: ${userInfo.name}` : 'All Users';
+  filePreview.textContent = `${makeSlug(userInfo.name)}-timeline-${datePart}.(xls / csv / json / geojson / gpx / kml)`;
+}
+
+function openAdminExportModal() {
+  const userSelect = el('adminExportUserSelect');
+  const dateSelect = el('adminExportDateSelect');
+  if (!userSelect || !dateSelect) return;
+
+  userSelect.innerHTML = '<option value="">All Users</option>';
+  for (const u of state.users) {
+    const opt = document.createElement('option');
+    opt.value = u.id;
+    const code = u.userCode ? ` [${u.userCode}]` : '';
+    opt.textContent = `${u.name}${code} (${u.pointCount || 0} fixes)`;
+    userSelect.appendChild(opt);
+  }
+  userSelect.value = state.selectedUserId || '';
+
+  const activeOpt = dateSelect.querySelector('option[value="active"]');
+  if (activeOpt) {
+    activeOpt.textContent = state.activeDate === 'all' ? 'Current View (All Days)' : `Selected Date (${state.activeDate})`;
+  }
+  dateSelect.value = state.activeDate === 'all' ? 'all' : 'active';
+  el('adminExportProgressWrap')?.classList.add('hidden');
+  updateAdminExportPreview();
+  el('adminExportModal')?.classList.remove('hidden');
+}
+
+async function exportAdminTimeline(format) {
+  const userId = el('adminExportUserSelect')?.value ?? (state.selectedUserId || '');
+  const dateMode = el('adminExportDateSelect')?.value || 'active';
+  const datePart = dateMode === 'all' ? 'all' : state.activeDate || 'all';
+  const userInfo = getExportUserInfo(userId);
+  const userQuery = userId ? `&userId=${encodeURIComponent(userId)}` : '';
+  const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}`;
+  const extMap = {
+    excel: 'xls',
+    xls: 'xls',
+    xlsx: 'xls',
+    csv: 'csv',
+    geojson: 'geojson',
+    gpx: 'gpx',
+    kml: 'kml',
+    json: 'json',
+  };
+  const ext = extMap[format] || 'json';
+  const filename = `${makeSlug(userInfo.name)}-timeline-${datePart}.${ext}`;
+
+  const progressWrap = el('adminExportProgressWrap');
+  const progressText = el('adminExportProgressText');
+  const exportBtn = el('btnAdminExportMenu');
+  const toastEl = el('toast');
+
+  if (progressWrap && progressText) {
+    progressText.textContent = `Downloading ${userInfo.name} (${ext.toUpperCase()})…`;
+    progressWrap.classList.remove('hidden');
+  }
+  if (exportBtn) {
+    exportBtn.classList.remove('is-exported');
+    exportBtn.classList.add('is-exporting');
+    exportBtn.textContent = '⏳ Exporting…';
+  }
+  toastEl?.classList.add('is-downloading');
+  showAdminToast(`Downloading ${filename}…`);
+
+  try {
+    const [resp] = await Promise.all([
+      fetch(url),
+      new Promise((r) => setTimeout(r, 500)),
+    ]);
+    if (!resp.ok) throw new Error('Export failed');
+    const blob = await resp.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 15000);
+    toastEl?.classList.remove('is-downloading');
+    if (progressWrap && progressText) {
+      progressText.textContent = `Downloaded ${filename}`;
+      setTimeout(() => progressWrap.classList.add('hidden'), 1400);
+    }
+    if (exportBtn) {
+      exportBtn.classList.remove('is-exporting');
+      exportBtn.classList.add('is-exported');
+      exportBtn.textContent = '✓ Exported';
+      setTimeout(() => {
+        exportBtn.classList.remove('is-exported');
+        exportBtn.textContent = '⬇ Export';
+      }, 1800);
+    }
+    showAdminToast(`Downloaded ${filename} (${userInfo.name})`);
+  } catch {
+    toastEl?.classList.remove('is-downloading');
+    progressWrap?.classList.add('hidden');
+    if (exportBtn) {
+      exportBtn.classList.remove('is-exporting');
+      exportBtn.textContent = '⬇ Export';
+    }
+    showAdminToast('Export failed');
+  }
 }
 
 async function startAdminPolling() {

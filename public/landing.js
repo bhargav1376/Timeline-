@@ -1,5 +1,3 @@
-import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-
 const el = (id) => document.getElementById(id);
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
 
@@ -140,7 +138,8 @@ function hideLandingToast() {
 
 function getSavedProfile() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || 'null');
+    const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY) || localStorage.getItem(PROFILE_STORAGE_KEY);
+    const parsed = JSON.parse(raw || 'null');
     if (parsed && parsed.id && typeof parsed.name === 'string' && parsed.name.trim().length >= 3) {
       return parsed;
     }
@@ -150,23 +149,131 @@ function getSavedProfile() {
   return null;
 }
 
-function handleLaunchTrackerClick() {
+async function enforceFirstTimeLandingGate() {
   const saved = getSavedProfile();
-  if (saved) {
-    // Profile already created — go straight to tracker without asking again
+  if (!saved) {
+    document.documentElement.classList.remove('landing-checking');
+    return false;
+  }
+
+  try {
+    const resp = await fetch(`/api/users/${encodeURIComponent(saved.id)}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.user) {
+        sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+        localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+      }
+      window.location.replace('/tracker');
+      return true;
+    }
+    if (resp.status === 404) {
+      sessionStorage.removeItem(PROFILE_STORAGE_KEY);
+      try {
+        const storedLocal = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || 'null');
+        if (!storedLocal || storedLocal.id === saved.id) {
+          localStorage.removeItem(PROFILE_STORAGE_KEY);
+        }
+      } catch {
+        localStorage.removeItem(PROFILE_STORAGE_KEY);
+      }
+      document.documentElement.classList.remove('landing-checking');
+      showLandingToast('Your previous profile was removed — create a new profile to continue.');
+      return false;
+    }
+  } catch {
+    // Offline: still go to tracker for existing profile
+  }
+  window.location.replace('/tracker');
+  return true;
+}
+
+function updateLandingBadgePreview() {
+  const dot = el('landingBadgePreview');
+  const typedName = el('landingProfileName')?.value.trim() || '';
+  const colorVal = selectedProfileColor || '#2563eb';
+  if (dot) {
+    dot.textContent = typedName ? typedName[0].toUpperCase() : 'BA';
+    dot.classList.toggle('is-two-char', !typedName);
+    dot.style.background = colorVal;
+  }
+  const isGrad = String(colorVal).includes('gradient');
+  el('btnLandingApplySolid')?.classList.toggle('is-active', !isGrad);
+  el('btnLandingApplyGradient')?.classList.toggle('is-active', isGrad);
+  el('landingColorWellB')?.classList.toggle('hidden', !isGrad);
+
+  const hexMatches = String(colorVal).match(/#[0-9a-fA-F]{6}/g);
+  if (hexMatches?.length) {
+    if (el('landingCustomColorA')) el('landingCustomColorA').value = hexMatches[0];
+    if (hexMatches[1] && el('landingCustomColorB')) el('landingCustomColorB').value = hexMatches[1];
+  }
+}
+
+function setLandingModalTab(tab = 'create') {
+  const isRestore = tab === 'restore';
+  el('tabLandingCreateBtn')?.classList.toggle('active', !isRestore);
+  el('tabLandingRestoreBtn')?.classList.toggle('active', isRestore);
+  el('landingCreatePane')?.classList.toggle('hidden', isRestore);
+  el('landingRestorePane')?.classList.toggle('hidden', !isRestore);
+  if (isRestore) {
+    setTimeout(() => el('landingRestoreIdInput')?.focus(), 40);
+  } else {
+    setTimeout(() => el('landingProfileName')?.focus(), 40);
+  }
+}
+
+function openLandingModal(tab = 'create') {
+  const saved = getSavedProfile();
+  if (tab === 'create' && saved) {
     window.location.href = '/tracker';
     return;
   }
-
   existingProfileId = '';
   el('landingProfileName').value = '';
   el('landingProfileContact').value = '';
+  if (el('landingRestoreIdInput')) el('landingRestoreIdInput').value = '';
   selectedProfileColor = '#2563eb';
   el('landingProfileColors')
     .querySelectorAll('.color-swatch')
     .forEach((s) => s.classList.toggle('selected', s.getAttribute('data-color') === selectedProfileColor));
+  updateLandingBadgePreview();
+  setLandingModalTab(tab);
   el('landingProfileModal').classList.remove('hidden');
-  setTimeout(() => el('landingProfileName').focus(), 40);
+}
+
+function handleLaunchTrackerClick() {
+  openLandingModal('create');
+}
+
+async function restoreAndLaunchByUniqueId() {
+  const uniqueId = el('landingRestoreIdInput')?.value.trim() || '';
+  if (!uniqueId) {
+    showLandingToast('Enter your Unique ID (e.g. BA-13BA01 or usr_...).');
+    el('landingRestoreIdInput')?.focus();
+    return;
+  }
+  try {
+    const resp = await fetch('/api/users/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uniqueId }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.user) {
+      showLandingToast(data.error || 'Account ID not found.');
+      return;
+    }
+    try {
+      sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+    } catch {
+      // Ignore storage errors
+    }
+    showLandingToast(`Welcome back, ${data.user.name}!`);
+    window.location.href = '/tracker';
+  } catch {
+    showLandingToast('Unable to verify Unique ID.');
+  }
 }
 
 async function saveAndLaunchTracker() {
@@ -195,6 +302,7 @@ async function saveAndLaunchTracker() {
   }
 
   try {
+    sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
   } catch {
     // Ignore storage errors
@@ -205,10 +313,22 @@ async function saveAndLaunchTracker() {
 function initProfileLaunch() {
   el('btnLaunchTracker')?.addEventListener('click', handleLaunchTrackerClick);
   el('btnOpenTrackerNav')?.addEventListener('click', handleLaunchTrackerClick);
+  el('btnNavRestoreId')?.addEventListener('click', () => openLandingModal('restore'));
+  el('btnHeroRestoreId')?.addEventListener('click', () => openLandingModal('restore'));
+  el('tabLandingCreateBtn')?.addEventListener('click', () => setLandingModalTab('create'));
+  el('tabLandingRestoreBtn')?.addEventListener('click', () => setLandingModalTab('restore'));
   el('btnCloseLandingProfile')?.addEventListener('click', () => {
     el('landingProfileModal')?.classList.add('hidden');
   });
+  el('btnCloseLandingRestore')?.addEventListener('click', () => {
+    el('landingProfileModal')?.classList.add('hidden');
+  });
+  el('btnLandingRestoreSubmit')?.addEventListener('click', restoreAndLaunchByUniqueId);
+  el('landingRestoreIdInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') restoreAndLaunchByUniqueId();
+  });
   el('btnSaveAndLaunch')?.addEventListener('click', saveAndLaunchTracker);
+  el('landingProfileName')?.addEventListener('input', updateLandingBadgePreview);
   el('landingProfileName')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') saveAndLaunchTracker();
   });
@@ -221,13 +341,51 @@ function initProfileLaunch() {
           .forEach((s) => s.classList.remove('selected'));
         swatch.classList.add('selected');
         selectedProfileColor = swatch.getAttribute('data-color') || '#2563eb';
+        updateLandingBadgePreview();
       });
     });
+  el('btnLandingApplySolid')?.addEventListener('click', () => {
+    const col = el('landingCustomColorA')?.value || '#2563eb';
+    el('landingProfileColors')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    selectedProfileColor = col;
+    updateLandingBadgePreview();
+  });
+  el('btnLandingApplyGradient')?.addEventListener('click', () => {
+    const colA = el('landingCustomColorA')?.value || '#2563eb';
+    const colB = el('landingCustomColorB')?.value || '#06b6d4';
+    el('landingProfileColors')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
+    updateLandingBadgePreview();
+  });
+  el('landingCustomColorA')?.addEventListener('input', () => {
+    const colA = el('landingCustomColorA').value;
+    const colB = el('landingCustomColorB')?.value || '#06b6d4';
+    el('landingProfileColors')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    selectedProfileColor = String(selectedProfileColor).includes('gradient')
+      ? `linear-gradient(135deg, ${colA}, ${colB})`
+      : colA;
+    updateLandingBadgePreview();
+  });
+  el('landingCustomColorB')?.addEventListener('input', () => {
+    const colA = el('landingCustomColorA')?.value || '#2563eb';
+    const colB = el('landingCustomColorB').value;
+    el('landingProfileColors')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
+    updateLandingBadgePreview();
+  });
+  el('btnCopyOwnerEmail')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText('bhargavchintha123@gmail.com');
+      showLandingToast('Copied email: bhargavchintha123@gmail.com');
+    } catch {
+      showLandingToast('Owner Email: bhargavchintha123@gmail.com');
+    }
+  });
 }
 
 function initInstall() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => { });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -255,7 +413,17 @@ function openSiteAdminLoginModal() {
   el('landingProfileModal')?.classList.add('hidden');
   const modal = el('siteAdminLoginModal');
   if (!modal) return;
-  if (el('siteAdminPasswordInput')) el('siteAdminPasswordInput').value = '';
+  const pwdInput = el('siteAdminPasswordInput');
+  const toggleBtn = el('btnToggleSiteAdminPwd');
+  if (pwdInput) {
+    pwdInput.value = '';
+    pwdInput.type = 'password';
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.remove('is-visible');
+    toggleBtn.setAttribute('aria-label', 'Show password');
+    toggleBtn.setAttribute('title', 'Show password');
+  }
   modal.classList.remove('hidden');
   setTimeout(() => el('siteAdminIdInput')?.focus(), 40);
 }
@@ -294,8 +462,17 @@ async function submitSiteAdminLogin() {
 function initHiddenAdminShortcuts() {
   el('toastCloseBtn')?.addEventListener('click', hideLandingToast);
   el('toast')?.addEventListener('mouseenter', () => clearTimeout(showLandingToast._t));
-  el('btnLandingAdminA')?.addEventListener('click', openSiteAdminLoginModal);
   el('btnLandingProfileAdminA')?.addEventListener('click', openSiteAdminLoginModal);
+  el('btnToggleSiteAdminPwd')?.addEventListener('click', () => {
+    const input = el('siteAdminPasswordInput');
+    const btn = el('btnToggleSiteAdminPwd');
+    if (!input || !btn) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('is-visible', show);
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+  });
   el('btnCancelSiteAdminLogin')?.addEventListener('click', () => {
     el('siteAdminLoginModal')?.classList.add('hidden');
   });
@@ -333,64 +510,198 @@ function initHiddenAdminShortcuts() {
   }
 }
 
-function initLandingBackgroundGps() {
-  const saved = getSavedProfile();
-  if (!saved || !navigator.geolocation) return;
+function initLandingDraggableLocate4D() {
+  const btn = el('landingLocate4dBtn');
+  if (!btn) return;
 
-  let lastFix = null;
-  let lastSavedFix = null;
+  const STORAGE_KEY = 'geotimeline_landing_locate4d_pos';
 
-  const saveFix = async (position) => {
-    const c = position.coords;
-    const pos = {
-      lat: Number(c.latitude.toFixed(7)),
-      lng: Number(c.longitude.toFixed(7)),
-      accuracy: Number.isFinite(c.accuracy) ? Number(c.accuracy.toFixed(1)) : null,
-      altitude: Number.isFinite(c.altitude) ? Number(c.altitude.toFixed(1)) : null,
-      speed: Number.isFinite(c.speed) ? Number(c.speed.toFixed(2)) : null,
-      heading: Number.isFinite(c.heading) ? Number(c.heading.toFixed(1)) : null,
-      timestamp: new Date(position.timestamp || Date.now()).toISOString(),
-      source: 'gps',
-      userId: saved.id,
-      userName: saved.name,
-    };
-    lastFix = pos;
-    if (lastSavedFix && lastSavedFix.lat === pos.lat && lastSavedFix.lng === pos.lng) return;
-    lastSavedFix = pos;
-    try {
-      const resp = await fetch('/api/points', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(pos),
-      });
-      if (!resp.ok) throw new Error('Offline');
-    } catch {
-      await queuePendingPoint(pos);
+  const applyClampedPos = (left, top) => {
+    const rect = btn.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    const clampedLeft = Math.min(Math.max(8, left), maxLeft);
+    const clampedTop = Math.min(Math.max(8, top), maxTop);
+    btn.style.left = `${clampedLeft}px`;
+    btn.style.top = `${clampedTop}px`;
+    btn.style.right = 'auto';
+    btn.style.bottom = 'auto';
+    return { left: clampedLeft, top: clampedTop };
+  };
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+      applyClampedPos(saved.left, saved.top);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  window.addEventListener('resize', () => {
+    if (btn.style.left && btn.style.top) {
+      applyClampedPos(parseFloat(btn.style.left), parseFloat(btn.style.top));
+    }
+  });
+
+  let dragging = false;
+  let moved = false;
+  let startX = 0;
+  let startY = 0;
+  let originLeft = 0;
+  let originTop = 0;
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const rect = btn.getBoundingClientRect();
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    startY = e.clientY;
+    originLeft = rect.left;
+    originTop = rect.top;
+    btn.classList.add('is-pressed');
+    btn.setPointerCapture(e.pointerId);
+  });
+
+  btn.addEventListener('pointermove', (e) => {
+    if (!dragging) {
+      if (e.pointerType === 'mouse') {
+        const rect = btn.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width - 0.5;
+        const ny = (e.clientY - rect.top) / rect.height - 0.5;
+        btn.style.transform = `perspective(800px) rotateX(${(-ny * 20 + 10).toFixed(1)}deg) rotateY(${(nx * 22).toFixed(1)}deg) translateY(-5px) scale(1.06)`;
+      }
+      return;
+    }
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    if (!moved && Math.hypot(dx, dy) >= 6) {
+      moved = true;
+      btn.classList.remove('is-pressed');
+      btn.classList.add('is-dragging');
+      btn.style.transform = '';
+    }
+    if (moved) {
+      applyClampedPos(originLeft + dx, originTop + dy);
+    }
+  });
+
+  btn.addEventListener('pointerleave', () => {
+    if (!dragging) btn.style.transform = '';
+  });
+
+  const pulseButton = () => {
+    btn.classList.remove('is-locating');
+    void btn.offsetWidth;
+    btn.classList.add('is-locating');
+    setTimeout(() => btn.classList.remove('is-locating'), 750);
+  };
+
+  const updateLandingTelemetryUI = (lat, lng, altitude, address) => {
+    const latEl = el('landingLat');
+    const lngEl = el('landingLng');
+    const altEl = el('landingAlt');
+    const addrEl = el('landingAddr');
+    const chipCoords = el('chipCoords');
+    const chipSubAddr = el('chipSubAddr');
+    if (latEl) latEl.textContent = Number(lat).toFixed(6);
+    if (lngEl) lngEl.textContent = Number(lng).toFixed(6);
+    if (altEl) altEl.textContent = altitude && Number(altitude) > 0 ? `${Number(altitude).toFixed(1)} m` : 'Live';
+    if (addrEl) addrEl.textContent = address || 'Live GPS Fix';
+    if (chipCoords) chipCoords.textContent = `${Number(lat).toFixed(5)}, ${Number(lng).toFixed(5)}`;
+    if (chipSubAddr && address) chipSubAddr.textContent = address;
+  };
+
+  const triggerLocateOnLanding = async () => {
+    pulseButton();
+    el('heroLiveStrip')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    if (navigator.geolocation) {
+      showLandingToast('Detecting your exact live coordinates…');
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const c = position.coords;
+          const saved = getSavedProfile();
+          const lat = Number(c.latitude.toFixed(7));
+          const lng = Number(c.longitude.toFixed(7));
+          const altitude = Number.isFinite(c.altitude) ? Number(c.altitude.toFixed(1)) : null;
+          updateLandingTelemetryUI(lat, lng, altitude, 'Exact Browser GPS');
+          try {
+            const resp = await fetch('/api/points', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                lat,
+                lng,
+                accuracy: Number.isFinite(c.accuracy) ? Number(c.accuracy.toFixed(1)) : null,
+                altitude,
+                speed: Number.isFinite(c.speed) ? Number(c.speed.toFixed(2)) : null,
+                heading: Number.isFinite(c.heading) ? Number(c.heading.toFixed(1)) : null,
+                timestamp: new Date(position.timestamp || Date.now()).toISOString(),
+                source: 'gps',
+                userId: saved?.id,
+                userName: saved?.name,
+              }),
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              if (data.point?.address) {
+                updateLandingTelemetryUI(lat, lng, altitude, data.point.address);
+              }
+            }
+          } catch {
+            // Keep UI updated even if offline
+          }
+          pulseButton();
+          showLandingToast(`Located: ${lat.toFixed(5)}, ${lng.toFixed(5)}`);
+        },
+        async () => {
+          await loadLivePreview();
+          showLandingToast('Synced latest tracked coordinates');
+        },
+        { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+      );
+      return;
+    }
+
+    await loadLivePreview();
+    showLandingToast('Synced latest tracked coordinates');
+  };
+
+  const finishPointer = (e, cancelled = false) => {
+    if (!dragging) return;
+    dragging = false;
+    btn.classList.remove('is-pressed', 'is-dragging');
+    btn.style.transform = '';
+    if (btn.hasPointerCapture(e.pointerId)) {
+      btn.releasePointerCapture(e.pointerId);
+    }
+    if (moved) {
+      const pos = applyClampedPos(parseFloat(btn.style.left), parseFloat(btn.style.top));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(pos));
+      } catch {
+        // Ignore storage errors
+      }
+    } else if (!cancelled) {
+      triggerLocateOnLanding();
     }
   };
 
-  navigator.geolocation.watchPosition(saveFix, () => {}, {
-    enableHighAccuracy: true,
-    maximumAge: 3000,
-    timeout: 15000,
-  });
-
-  initBackgroundResilience({
-    getLatestPoint: () => lastFix,
-    onResumeTick: () => {
-      navigator.geolocation.getCurrentPosition(saveFix, () => {}, {
-        enableHighAccuracy: true,
-        maximumAge: 3000,
-        timeout: 10000,
-      });
-    },
-  });
+  btn.addEventListener('pointerup', (e) => finishPointer(e, false));
+  btn.addEventListener('pointercancel', (e) => finishPointer(e, true));
 }
 
-initInteractive3DStage();
-initProfileLaunch();
-initInstall();
-initHiddenAdminShortcuts();
-initLandingBackgroundGps();
-loadLivePreview();
-setInterval(loadLivePreview, 5000);
+(async function bootLanding() {
+  const redirected = await enforceFirstTimeLandingGate();
+  if (redirected) return;
+  initInteractive3DStage();
+  initLandingDraggableLocate4D();
+  initProfileLaunch();
+  initInstall();
+  initHiddenAdminShortcuts();
+  loadLivePreview();
+  setInterval(loadLivePreview, 5000);
+})();

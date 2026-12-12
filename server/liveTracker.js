@@ -271,8 +271,19 @@ if ($useWinRt) {
         const hostUserId = typeof activeStorage.getHostUserId === 'function' ? activeStorage.getHostUserId() : '';
         const hostUser = hostUserId && typeof activeStorage.getUser === 'function' ? activeStorage.getUser(hostUserId) : null;
         if (hostUser) {
+          if (
+            typeof activeStorage.isUserTrackingActive === 'function' &&
+            !activeStorage.isUserTrackingActive(hostUser.id)
+          ) {
+            continue;
+          }
           point.userId = hostUser.id;
           point.userName = hostUser.name;
+        } else if (
+          typeof activeStorage.isUserTrackingActive === 'function' &&
+          !activeStorage.isUserTrackingActive('local_host')
+        ) {
+          continue;
         }
         if (enrichPoint) {
           try {

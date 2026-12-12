@@ -302,6 +302,33 @@ describe('API integration', () => {
     const isolatedExportData = await isolatedExportResp.json();
     assert.equal(isolatedExportData.points.length, 1);
     assert.equal(isolatedExportData.points[0].lat, 17.44);
+    assert.equal(isolatedExportData.userName, 'Ananya');
+
+    // Excel (.xls), CSV, and KML export formats
+    const excelResp = await fetch(
+      `${baseUrl}/api/export?format=excel&date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(excelResp.status, 200);
+    assert.match(excelResp.headers.get('content-disposition') || '', /ananya-timeline-all\.xls/);
+    const excelText = await excelResp.text();
+    assert.match(excelText, /<Workbook/);
+    assert.match(excelText, /17\.44/);
+
+    const csvResp = await fetch(
+      `${baseUrl}/api/export?format=csv&date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(csvResp.status, 200);
+    const csvText = await csvResp.text();
+    assert.match(csvText, /Latitude,Longitude/);
+    assert.match(csvText, /17\.44/);
+
+    const kmlResp = await fetch(
+      `${baseUrl}/api/export?format=kml&date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(kmlResp.status, 200);
+    const kmlText = await kmlResp.text();
+    assert.match(kmlText, /<kml/);
+    assert.match(kmlText, /78\.38,17\.44/);
 
     // Admin DELETE /api/admin/users/:id requires auth and removes user + points
     const unauthDelUserResp = await fetch(
@@ -331,6 +358,142 @@ describe('API integration', () => {
       afterDelUsersData.users.some((u) => u.id === createdUser.id),
       false
     );
+
+    // Deleted user returns 404 on GET /api/users/:id and userExists:false on timeline
+    const checkDeletedUserResp = await fetch(
+      `${baseUrl}/api/users/${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(checkDeletedUserResp.status, 404);
+    const deletedTlResp = await fetch(
+      `${baseUrl}/api/timeline?date=all&userId=${encodeURIComponent(createdUser.id)}`
+    );
+    const deletedTlData = await deletedTlResp.json();
+    assert.equal(deletedTlData.userExists, false);
+
+    // Multiple users can register with the exact same name and get distinct unique IDs & codes
+    const sameNameResp1 = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Ananya' }),
+    });
+    const sameNameResp2 = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Ananya' }),
+    });
+    assert.equal(sameNameResp1.status, 201);
+    assert.equal(sameNameResp2.status, 201);
+    const u1 = (await sameNameResp1.json()).user;
+    const u2 = (await sameNameResp2.json()).user;
+    assert.equal(u1.id !== u2.id, true);
+    assert.ok(u1.userCode && u2.userCode);
+    assert.ok(u1.userCode.startsWith('BA-'));
+    assert.ok(u2.userCode.startsWith('BA-'));
+    assert.notEqual(u1.userCode, u2.userCode);
+
+    // Unique ID login endpoint resolves case-insensitive userCode and full user ID
+    const loginCodeResp = await fetch(`${baseUrl}/api/users/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uniqueId: u1.userCode.toLowerCase() }),
+    });
+    assert.equal(loginCodeResp.status, 200);
+    const loginCodeData = await loginCodeResp.json();
+    assert.equal(loginCodeData.exists, true);
+    assert.equal(loginCodeData.user.id, u1.id);
+
+    // GET /api/users/:code resolves by Unique ID code as well
+    const lookupCodeResp = await fetch(
+      `${baseUrl}/api/users/${encodeURIComponent(u1.userCode)}`
+    );
+    assert.equal(lookupCodeResp.status, 200);
+    const lookupCodeData = await lookupCodeResp.json();
+    assert.equal(lookupCodeData.user.id, u1.id);
+
+    // Unknown Unique ID returns 404
+    const missingLoginResp = await fetch(`${baseUrl}/api/users/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uniqueId: 'BA-NONEXISTENT' }),
+    });
+    assert.equal(missingLoginResp.status, 404);
+
+    // Gradient badge color CSS string is stored verbatim without truncation
+    const gradCss = 'linear-gradient(135deg, #f97316, #ec4899)';
+    const gradUserResp = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'GradientUser', avatarColor: gradCss }),
+    });
+    assert.equal(gradUserResp.status, 201);
+    const gradUser = (await gradUserResp.json()).user;
+    assert.equal(gradUser.avatarColor, gradCss);
+
+    // Per-user tracking is active by default and completely isolated across accounts
+    const trackGetU1 = await fetch(`${baseUrl}/api/tracking?userId=${encodeURIComponent(u1.id)}`);
+    const trackGetU2 = await fetch(`${baseUrl}/api/tracking?userId=${encodeURIComponent(u2.id)}`);
+    assert.equal(trackGetU1.status, 200);
+    assert.equal((await trackGetU1.json()).active, true);
+    assert.equal((await trackGetU2.json()).active, true);
+
+    // Stopping u1 pauses ONLY u1, leaving u2 active
+    const trackStopU1 = await fetch(`${baseUrl}/api/tracking`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: u1.id, active: false }),
+    });
+    assert.equal(trackStopU1.status, 200);
+    assert.equal((await trackStopU1.json()).active, false);
+
+    const trackCheckU2 = await fetch(`${baseUrl}/api/tracking?userId=${encodeURIComponent(u2.id)}`);
+    assert.equal((await trackCheckU2.json()).active, true);
+
+    // Points posted for paused u1 are ignored while u2 still saves normally
+    const blockedU1Point = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: 17.4265,
+        lng: 78.3269,
+        userId: u1.id,
+        userName: u1.name,
+        source: 'gps',
+      }),
+    });
+    assert.equal(blockedU1Point.status, 200);
+    assert.equal((await blockedU1Point.json()).paused, true);
+
+    const allowedU2Point = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: 17.4266,
+        lng: 78.327,
+        userId: u2.id,
+        userName: u2.name,
+        source: 'gps',
+      }),
+    });
+    assert.equal(allowedU2Point.status, 201);
+
+    // Admin can toggle tracking status for u1 via /api/admin/users/:id/tracking
+    const adminStartU1 = await fetch(
+      `${baseUrl}/api/admin/users/${encodeURIComponent(u1.id)}/tracking`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ active: true }),
+      }
+    );
+    assert.equal(adminStartU1.status, 200);
+    assert.equal((await adminStartU1.json()).active, true);
+
+    const adminListAfter = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const adminUsersList = (await adminListAfter.json()).users;
+    const foundU1 = adminUsersList.find((item) => item.id === u1.id);
+    assert.equal(foundU1?.trackingActive, true);
   });
 });
 

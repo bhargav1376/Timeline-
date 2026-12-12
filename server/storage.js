@@ -11,6 +11,7 @@ class TimelineStorage {
       pins: [],
       users: {},
       hostUserId: '',
+      trackingByUser: {},
     };
     this._ensureLoaded();
   }
@@ -33,7 +34,20 @@ class TimelineStorage {
         pins: Array.isArray(parsed.pins) ? parsed.pins : [],
         users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
         hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
+        trackingByUser:
+          parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
       };
+      const seenCodes = new Set();
+      for (const u of Object.values(this.data.users)) {
+        if (!u.userCode && u.id) {
+          let code = `BA-${String(u.id).replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
+          while (seenCodes.has(code)) {
+            code = `BA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+          }
+          u.userCode = code;
+        }
+        if (u.userCode) seenCodes.add(u.userCode);
+      }
       this._deduplicatePoints();
     } catch {
       this.data = { points: [], places: {}, pins: [], users: {}, hostUserId: '' };
@@ -133,6 +147,27 @@ class TimelineStorage {
     return this.data.users[id] || null;
   }
 
+  findUserByIdentifier(identifier) {
+    const clean = typeof identifier === 'string' ? identifier.trim() : '';
+    if (!clean) return null;
+    if (this.data.users[clean]) return this.data.users[clean];
+    const upper = clean.toUpperCase();
+    const withBa = upper.startsWith('BA-') || upper.startsWith('GT-') ? upper : `BA-${upper}`;
+    const withGt = upper.startsWith('GT-') || upper.startsWith('BA-') ? upper : `GT-${upper}`;
+    for (const user of Object.values(this.data.users)) {
+      if (user.id.toLowerCase() === clean.toLowerCase()) return user;
+      if (
+        user.userCode &&
+        (user.userCode.toUpperCase() === upper ||
+          user.userCode.toUpperCase() === withBa ||
+          user.userCode.toUpperCase() === withGt)
+      ) {
+        return user;
+      }
+    }
+    return null;
+  }
+
   getHostUserId() {
     return this.data.hostUserId || '';
   }
@@ -144,6 +179,35 @@ class TimelineStorage {
     this._persist();
   }
 
+  isUserTrackingActive(userId) {
+    const clean = typeof userId === 'string' ? userId.trim() : '';
+    if (!clean) return true;
+    const user = this.data.users[clean];
+    if (user && typeof user.trackingActive === 'boolean') {
+      return user.trackingActive;
+    }
+    if (this.data.trackingByUser && typeof this.data.trackingByUser[clean] === 'boolean') {
+      return this.data.trackingByUser[clean];
+    }
+    return true;
+  }
+
+  setUserTrackingActive(userId, active) {
+    const clean = typeof userId === 'string' ? userId.trim().slice(0, 80) : '';
+    const next = Boolean(active);
+    if (!clean) return next;
+    if (!this.data.trackingByUser || typeof this.data.trackingByUser !== 'object') {
+      this.data.trackingByUser = {};
+    }
+    this.data.trackingByUser[clean] = next;
+    if (this.data.users[clean]) {
+      this.data.users[clean].trackingActive = next;
+      this.data.users[clean].updatedAt = new Date().toISOString();
+    }
+    this._persist();
+    return next;
+  }
+
   upsertUser(input) {
     const id =
       typeof input.id === 'string' && input.id.trim()
@@ -152,11 +216,22 @@ class TimelineStorage {
     const existing = this.data.users[id] || {};
     const palette = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
     const fallbackColor = palette[Object.keys(this.data.users).length % palette.length];
+    const usedCodes = new Set(
+      Object.values(this.data.users)
+        .filter((u) => u.id !== id && u.userCode)
+        .map((u) => u.userCode)
+    );
+    let userCode = existing.userCode || `BA-${id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
+    while (usedCodes.has(userCode)) {
+      userCode = `BA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
     const record = {
       id,
+      userCode,
       name: String(input.name || existing.name || 'User').trim().slice(0, 80),
       contact: String(input.contact ?? existing.contact ?? '').trim().slice(0, 120),
-      avatarColor: String(input.avatarColor || existing.avatarColor || fallbackColor).slice(0, 20),
+      avatarColor: String(input.avatarColor || existing.avatarColor || fallbackColor).slice(0, 140),
+      trackingActive: existing.trackingActive !== undefined ? Boolean(existing.trackingActive) : true,
       createdAt: existing.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -172,6 +247,9 @@ class TimelineStorage {
     }
     if (this.data.hostUserId === userId) {
       this.data.hostUserId = '';
+    }
+    if (this.data.trackingByUser && Object.prototype.hasOwnProperty.call(this.data.trackingByUser, userId)) {
+      delete this.data.trackingByUser[userId];
     }
     const beforePts = this.data.points.length;
     const beforePins = this.data.pins.length;

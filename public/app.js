@@ -60,11 +60,14 @@ const state = {
   summary: null,
   selectedPointId: null,
   selectedPinId: null,
-  openSelectedPopupOnce: false,
+  keepSelectedPopupOpen: false,
+  autoPanPopupOnce: false,
+  isRebuildingOverlays: false,
   fullViewMode: null,
   theme: 'dark',
   watchId: null,
   browserGpsActive: false,
+  trackingActive: true,
   lastBrowserFix: null,
   livePosition: null,
   hasCenteredInitially: false,
@@ -341,6 +344,11 @@ function initLeafletOrCanvas() {
   }).addTo(state.map);
 
   state.routeLayerGroup = L.layerGroup().addTo(state.map);
+  state.map.on('click', () => {
+    if (state.selectedPointId || state.selectedPinId) {
+      clearAllSelections();
+    }
+  });
 }
 
 async function initMap() {
@@ -451,7 +459,8 @@ function updateLiveMapMarker(pos) {
         iconAnchor: [9, 9],
       });
       state.liveMarker = L.marker(latlng, { icon, zIndexOffset: 1000 }).addTo(state.map);
-      state.liveMarker.on('click', () => {
+      state.liveMarker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
         const cur = state.livePosition || pos;
         window.open(googleMapsUrl(cur.lat, cur.lng), '_blank', 'noopener');
       });
@@ -471,6 +480,7 @@ function updateLiveMapMarker(pos) {
           fillColor: '#3b82f6',
           fillOpacity: 0.14,
           weight: 1,
+          interactive: false,
         }).addTo(state.map);
       } else {
         state.liveAccuracyCircle.setLatLng(latlng).setRadius(pos.accuracy);
@@ -526,10 +536,13 @@ function renderMapOverlays() {
         window.open(googleMapsUrl(pin.lat, pin.lng), '_blank', 'noopener');
       });
       state.googleOverlays.push(marker);
-      if (isSelectedPin && state.openSelectedPopupOnce) {
-        state.openSelectedPopupOnce = false;
+      if (isSelectedPin && state.keepSelectedPopupOpen) {
+        state.autoPanPopupOnce = false;
         const info = new google.maps.InfoWindow({
-          content: `<div style="color:#0f172a;font-size:12px;"><strong>${iconEmoji} ${escapeHtml(pin.name)}</strong><br/>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}<br/><a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`,
+          content: `<div class="geo-popup-card"><span class="geo-popup-title"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span>${escapeHtml(pin.name)}</span><br/>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}${pin.address ? `<br/><span>${escapeHtml(pin.address)}</span>` : ''}<br/><a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`,
+        });
+        info.addListener('closeclick', () => {
+          if (!state.isRebuildingOverlays) state.keepSelectedPopupOpen = false;
         });
         info.open(state.map, marker);
         state.googleOverlays.push(info);
@@ -553,10 +566,13 @@ function renderMapOverlays() {
             anchor: new google.maps.Point(12, 22),
           },
         });
-        if (state.openSelectedPopupOnce) {
-          state.openSelectedPopupOnce = false;
+        if (state.keepSelectedPopupOpen) {
+          state.autoPanPopupOnce = false;
           const info = new google.maps.InfoWindow({
-            content: `<div style="color:#0f172a;font-size:12px;"><strong>📍 Selected Fix • ${formatTime(pt.timestamp)}</strong><br/>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}${pt.address ? `<br/>${escapeHtml(pt.address)}` : ''}<br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`,
+            content: `<div style="color:#0f172a;font-size:12px;"><span class="geo-popup-title"><span class="pin-3d-badge" aria-hidden="true"></span>Selected Fix • ${formatTime(pt.timestamp)}</span><br/>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}${pt.address ? `<br/>${escapeHtml(pt.address)}` : ''}<br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`,
+          });
+          info.addListener('closeclick', () => {
+            if (!state.isRebuildingOverlays) state.keepSelectedPopupOpen = false;
           });
           info.open(state.map, state.selectedMarker);
           state.googleOverlays.push(info);
@@ -567,103 +583,136 @@ function renderMapOverlays() {
   }
 
   if (state.mapMode === 'leaflet' && state.map) {
-    state.routeLayerGroup.clearLayers();
-    if (state.selectedMarker) {
-      state.map.removeLayer(state.selectedMarker);
-      state.selectedMarker = null;
-    }
+    state.isRebuildingOverlays = true;
+    try {
+      state.routeLayerGroup.clearLayers();
+      if (state.selectedMarker) {
+        state.map.removeLayer(state.selectedMarker);
+        state.selectedMarker = null;
+      }
 
-    // Tracked route polyline (read-only visual of real lat/lng points)
-    if (pathPoints.length > 1) {
-      L.polyline(
-        pathPoints.map((p) => [p.lat, p.lng]),
-        { color: '#2563eb', weight: 4, opacity: 0.85 }
-      ).addTo(state.routeLayerGroup);
-    }
+      // Tracked route polyline (read-only visual of real lat/lng points)
+      if (pathPoints.length > 1) {
+        L.polyline(
+          pathPoints.map((p) => [p.lat, p.lng]),
+          { color: '#2563eb', weight: 4, opacity: 0.85, interactive: false }
+        ).addTo(state.routeLayerGroup);
+      }
 
-    // Subtle breadcrumb dots for tracked coordinate changes
-    for (const pt of pathPoints) {
-      const isSelected = state.selectedPointId === pt.id;
-      const dot = L.circleMarker([pt.lat, pt.lng], {
-        radius: isSelected ? 7 : 4,
-        color: isSelected ? '#ffffff' : '#1d4ed8',
-        fillColor: isSelected ? '#f59e0b' : '#60a5fa',
-        fillOpacity: 0.95,
-        weight: isSelected ? 2.5 : 1.5,
-      }).addTo(state.routeLayerGroup);
+      // Subtle breadcrumb dots for tracked coordinate changes (draw selected dot on top)
+      let selectedDotRef = null;
+      for (const pt of pathPoints) {
+        const isSelected = state.selectedPointId === pt.id;
+        const dot = L.circleMarker([pt.lat, pt.lng], {
+          radius: isSelected ? 7 : 4,
+          color: isSelected ? '#ffffff' : '#1d4ed8',
+          fillColor: isSelected ? '#f59e0b' : '#60a5fa',
+          fillOpacity: 0.95,
+          weight: isSelected ? 2.5 : 1.5,
+        }).addTo(state.routeLayerGroup);
 
-      dot.bindTooltip(
-        `${formatTime(pt.timestamp)} • ${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`,
-        { direction: 'top' }
-      );
-      dot.on('click', () => selectTimelinePoint(pt.id));
-    }
-
-    // Unique Animated Drop-Pin for Selected Tracked Fix
-    if (state.selectedPointId) {
-      const pt = state.points.find((p) => p.id === state.selectedPointId);
-      if (pt) {
-        const pinIcon = L.divIcon({
-          className: '',
-          html: '<div class="selected-spot-pin"><span class="selected-spot-pulse"></span><span class="selected-spot-teardrop"></span></div>',
-          iconSize: [36, 44],
-          iconAnchor: [18, 34],
-          popupAnchor: [0, -32],
-        });
-        state.selectedMarker = L.marker([pt.lat, pt.lng], {
-          icon: pinIcon,
-          zIndexOffset: 1250,
-        }).addTo(state.map);
-
-        state.selectedMarker.bindPopup(
-          `<div style="font-size:12px;line-height:1.45;">
-            <strong>📍 Selected Fix • ${formatTime(pt.timestamp)}</strong><br/>
-            <code>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</code>
-            ${pt.address ? `<br/><span>${escapeHtml(pt.address)}</span>` : ''}
-            <br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
-          </div>`
+        dot.bindTooltip(
+          `${formatTime(pt.timestamp)} • ${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}`,
+          { direction: 'top' }
         );
-        if (state.openSelectedPopupOnce) {
-          state.openSelectedPopupOnce = false;
-          state.selectedMarker.openPopup();
+        dot.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          if (state.selectedPointId === pt.id) clearAllSelections();
+          else selectTimelinePoint(pt.id);
+        });
+        if (isSelected) selectedDotRef = dot;
+      }
+      if (selectedDotRef) selectedDotRef.bringToFront();
+
+      // 3D Animated Pointed Marker Pin pointing right onto the highlighted coordinate dot
+      if (state.selectedPointId) {
+        const pt = state.points.find((p) => p.id === state.selectedPointId);
+        if (pt) {
+          const pinIcon = L.divIcon({
+            className: '',
+            html: '<div class="selected-spot-pin"><span class="selected-spot-pulse"></span><span class="selected-spot-pulse ring-2"></span><span class="selected-spot-dot"></span><span class="selected-spot-marker-3d"><span class="selected-spot-teardrop-3d"><span class="selected-spot-3d-core"></span></span></span></div>',
+            iconSize: [44, 54],
+            iconAnchor: [22, 46],
+            popupAnchor: [0, -48],
+          });
+          state.selectedMarker = L.marker([pt.lat, pt.lng], {
+            icon: pinIcon,
+            zIndexOffset: 1250,
+          }).addTo(state.map);
+
+          state.selectedMarker.bindPopup(
+            `<div class="geo-popup-card">
+              <span class="geo-popup-title"><span class="pin-3d-badge" aria-hidden="true"></span>Selected Fix • ${formatTime(pt.timestamp)}</span><br/>
+              <code>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</code>
+              ${pt.address ? `<br/><span>${escapeHtml(pt.address)}</span>` : ''}
+              <br/><a href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+            </div>`,
+            { autoClose: false, closeOnClick: false, autoPan: false }
+          );
+          state.selectedMarker.on('popupclose', () => {
+            if (!state.isRebuildingOverlays && state.selectedPointId === pt.id) {
+              clearAllSelections();
+            }
+          });
+          state.selectedMarker.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            clearAllSelections();
+          });
+          if (state.keepSelectedPopupOpen) {
+            state.autoPanPopupOnce = false;
+            state.selectedMarker.openPopup();
+          }
         }
       }
-    }
 
-    // Named Pinned Locations — click marker opens Google Maps or highlights!
-    for (const pin of state.pins) {
-      const iconEmoji = CATEGORY_ICONS[pin.category] || '📍';
-      const isSelectedPin = state.selectedPinId === pin.id;
-      const markerIcon = L.divIcon({
-        className: '',
-        html: `<div class="visit-pin-badge ${isSelectedPin ? 'is-highlighted' : ''}" style="background:${isSelectedPin ? '#059669' : '#10b981'};">${iconEmoji}</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-        popupAnchor: [0, -14],
-      });
-      const marker = L.marker([pin.lat, pin.lng], {
-        icon: markerIcon,
-        zIndexOffset: isSelectedPin ? 1200 : 900,
-      }).addTo(state.routeLayerGroup);
+      // Named Pinned Locations — 3D animated emerald pointed pin; click toggles popup & highlight
+      for (const pin of state.pins) {
+        const isSelectedPin = state.selectedPinId === pin.id;
+        const markerIcon = L.divIcon({
+          className: '',
+          html: `<div class="selected-spot-pin is-emerald ${isSelectedPin ? 'is-highlighted' : ''}"><span class="selected-spot-pulse"></span><span class="selected-spot-pulse ring-2"></span><span class="selected-spot-dot"></span><span class="selected-spot-marker-3d"><span class="selected-spot-teardrop-3d"><span class="selected-spot-3d-core"></span></span></span></div>`,
+          iconSize: [44, 54],
+          iconAnchor: [22, 46],
+          popupAnchor: [0, -48],
+        });
+        const marker = L.marker([pin.lat, pin.lng], {
+          icon: markerIcon,
+          zIndexOffset: isSelectedPin ? 1250 : 900,
+        }).addTo(state.routeLayerGroup);
 
-      marker.bindTooltip(
-        `📌 ${escapeHtml(pin.name)} (${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)})`,
-        { direction: 'top' }
-      );
-      marker.bindPopup(
-        `<div style="font-size:12px;line-height:1.45;">
-          <strong>${iconEmoji} ${escapeHtml(pin.name)}</strong><br/>
-          <code>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</code><br/>
-          <a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
-        </div>`
-      );
-      marker.on('click', () => {
-        window.open(googleMapsUrl(pin.lat, pin.lng), '_blank', 'noopener');
-      });
-      if (isSelectedPin && state.openSelectedPopupOnce) {
-        state.openSelectedPopupOnce = false;
-        marker.openPopup();
+        marker.bindTooltip(
+          `${escapeHtml(pin.name)} (${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)})${pin.address ? ` • ${escapeHtml(pin.address)}` : ''}`,
+          { direction: 'top' }
+        );
+        marker.bindPopup(
+          `<div class="geo-popup-card">
+            <span class="geo-popup-title"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span>${escapeHtml(pin.name)}</span><br/>
+            <code>${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</code>
+            ${pin.address ? `<br/><span>${escapeHtml(pin.address)}</span>` : ''}
+            <br/><a href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>
+          </div>`,
+          { autoClose: false, closeOnClick: false, autoPan: false }
+        );
+        marker.on('popupclose', () => {
+          if (!state.isRebuildingOverlays && state.selectedPinId === pin.id) {
+            clearAllSelections();
+          }
+        });
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          if (state.selectedPinId === pin.id) {
+            clearAllSelections();
+            return;
+          }
+          selectPinnedLocation(pin.id);
+        });
+        if (isSelectedPin && state.keepSelectedPopupOpen) {
+          state.autoPanPopupOnce = false;
+          marker.openPopup();
+        }
       }
+    } finally {
+      state.isRebuildingOverlays = false;
     }
     return;
   }
@@ -751,7 +800,7 @@ async function updateLiveHud(pos, statusLabel = 'Live Auto-Track', forceAdopt = 
 
   const latStr = Number(pos.lat).toFixed(6);
   const lngStr = Number(pos.lng).toFixed(6);
-  el('gpsStatusText').textContent = statusLabel;
+  el('gpsStatusText').textContent = state.trackingActive ? statusLabel : 'Last Location';
   el('hudLat').textContent = latStr;
   el('hudLng').textContent = lngStr;
   el('hudAcc').textContent =
@@ -824,10 +873,11 @@ async function persistPoint(pointPayload) {
 }
 
 function startSilentBrowserGps() {
-  if (!navigator.geolocation || state.browserGpsActive) return;
+  if (!state.trackingActive || !navigator.geolocation || state.browserGpsActive) return;
   state.browserGpsActive = true;
   state.watchId = navigator.geolocation.watchPosition(
     async (position) => {
+      if (!state.trackingActive) return;
       const c = position.coords;
       const pos = {
         lat: Number(c.latitude.toFixed(7)),
@@ -868,6 +918,11 @@ async function loadTimeline(silent = false) {
   const userQuery = state.profile?.id ? `&userId=${encodeURIComponent(state.profile.id)}` : '';
   const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}`);
   const data = await resp.json();
+
+  if (state.profile?.id && data.userExists === false) {
+    handleDeletedUserRedirect();
+    return;
+  }
 
   const nextPoints = data.points || [];
   const nextPins = data.pins || [];
@@ -914,18 +969,27 @@ function renderSummary() {
 }
 
 async function deletePin(pinId) {
+  const pin = state.pins.find((p) => p.id === pinId);
+  const confirmed = await showConfirmPop(
+    `Remove pinned location "${pin?.name || 'Pin'}"?`
+  );
+  if (!confirmed) return;
   const resp = await fetch(`/api/pins/${encodeURIComponent(pinId)}`, { method: 'DELETE' });
   if (resp.ok) {
-    if (state.selectedPinId === pinId) state.selectedPinId = null;
+    if (state.selectedPinId === pinId) clearAllSelections();
     await loadTimeline(false);
-    showToast('Pinned location deleted');
+    showToast('Pinned location removed');
   }
 }
 
 async function deleteTimelinePoint(pointId) {
+  const pt = state.points.find((p) => p.id === pointId);
+  const coordText = pt ? `${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}` : 'this coordinate';
+  const confirmed = await showConfirmPop(`Remove ${coordText} from Coordinate Timeline?`);
+  if (!confirmed) return;
   const resp = await fetch(`/api/points/${encodeURIComponent(pointId)}`, { method: 'DELETE' });
   if (resp.ok) {
-    if (state.selectedPointId === pointId) state.selectedPointId = null;
+    if (state.selectedPointId === pointId) clearAllSelections();
     await loadTimeline(false);
     showToast('Coordinate removed from timeline');
   }
@@ -994,10 +1058,11 @@ function createPinRowElement(pin, fromFullscreen = false) {
   card.title = `Click to pin & highlight ${pin.name} on the map`;
   card.innerHTML = `
     <div class="pin-card-left">
-      <span class="pin-card-icon">${icon}</span>
+      <span class="pin-card-icon">${isSelected ? '<span class="pin-3d-badge is-emerald" aria-hidden="true"></span>' : icon}</span>
       <div style="min-width:0">
-        <div class="pin-card-title">${isSelected ? '📌 ' : ''}${escapeHtml(pin.name)}</div>
+        <div class="pin-card-title">${escapeHtml(pin.name)}</div>
         <div class="pin-card-coords">${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}</div>
+        ${pin.address ? `<div class="pin-card-addr">${escapeHtml(pin.address)}</div>` : ''}
       </div>
     </div>
     <a class="mini-btn" href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener" style="text-decoration:none;flex-shrink:0;">Maps ↗</a>
@@ -1006,6 +1071,10 @@ function createPinRowElement(pin, fromFullscreen = false) {
   card.querySelector('a').addEventListener('click', (e) => e.stopPropagation());
   const activatePin = () => {
     if (fromFullscreen) closeFullViewModal();
+    if (!fromFullscreen && state.selectedPinId === pin.id) {
+      clearAllSelections();
+      return;
+    }
     selectPinnedLocation(pin.id);
   };
   card.addEventListener('click', activatePin);
@@ -1032,6 +1101,29 @@ function createPinRowElement(pin, fromFullscreen = false) {
   return row;
 }
 
+function buildSelectedPinBanner(pin) {
+  const coordStr = `${pin.lat.toFixed(6)}, ${pin.lng.toFixed(6)}`;
+  const banner = document.createElement('div');
+  banner.className = 'selected-fix-banner is-emerald';
+  banner.innerHTML = `
+    <div class="selected-fix-banner-head">
+      <span class="selected-fix-badge"><span class="pin-3d-badge is-emerald" aria-hidden="true"></span> Selected Pin • ${escapeHtml(pin.name)}</span>
+      <div class="segment-actions">
+        <a class="mini-btn" href="${googleMapsUrl(pin.lat, pin.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
+        <button class="mini-btn" type="button" data-clear-selected-pin title="Deselect pin">✕</button>
+      </div>
+    </div>
+    <div class="selected-fix-coords">${coordStr}</div>
+    ${pin.address ? `<div class="selected-fix-meta">${escapeHtml(pin.address)}</div>` : ''}
+  `;
+  banner.querySelector('a').addEventListener('click', (e) => e.stopPropagation());
+  banner.querySelector('[data-clear-selected-pin]').addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearAllSelections();
+  });
+  return banner;
+}
+
 function renderPinsList() {
   const container = el('pinsList');
   if (state.pins.length === 0) {
@@ -1041,6 +1133,12 @@ function renderPinsList() {
   }
 
   container.innerHTML = '';
+  if (state.selectedPinId) {
+    const selectedPin = state.pins.find((p) => p.id === state.selectedPinId);
+    if (selectedPin) {
+      container.appendChild(buildSelectedPinBanner(selectedPin));
+    }
+  }
   const orderedPins = [...state.pins].sort((a, b) => {
     if (a.id === state.selectedPinId) return -1;
     if (b.id === state.selectedPinId) return 1;
@@ -1051,39 +1149,56 @@ function renderPinsList() {
   }
 }
 
-function selectPinnedLocation(pinId) {
-  state.selectedPinId = pinId;
+function clearAllSelections() {
   state.selectedPointId = null;
-  state.openSelectedPopupOnce = true;
+  state.selectedPinId = null;
+  state.keepSelectedPopupOpen = false;
+  state.autoPanPopupOnce = false;
+  if (state.map && typeof state.map.closePopup === 'function') {
+    state.isRebuildingOverlays = true;
+    state.map.closePopup();
+    state.isRebuildingOverlays = false;
+  }
   renderPinsList();
-  renderTimelineFeed();
-  renderMapOverlays();
-  if (el('pinsList')) el('pinsList').scrollTop = 0;
-
-  const pin = state.pins.find((p) => p.id === pinId);
-  if (!pin) return;
-  mapSetView(pin.lat, pin.lng, 18);
-}
-
-function clearSelectedPoint() {
-  state.selectedPointId = null;
   renderTimelineFeed();
   renderMapOverlays();
   if (state.fullViewMode) renderFullViewContent();
 }
 
+function selectPinnedLocation(pinId) {
+  state.selectedPinId = pinId;
+  state.selectedPointId = null;
+  state.keepSelectedPopupOpen = true;
+  state.autoPanPopupOnce = false;
+  const pin = state.pins.find((p) => p.id === pinId);
+  if (pin && state.map) {
+    if (state.mapMode === 'leaflet') state.map.setView([pin.lat, pin.lng], 18, { animate: false });
+    else mapSetView(pin.lat, pin.lng, 18);
+  }
+  renderPinsList();
+  renderTimelineFeed();
+  renderMapOverlays();
+  if (el('pinsList')) el('pinsList').scrollTop = 0;
+}
+
+function clearSelectedPoint() {
+  clearAllSelections();
+}
+
 function selectTimelinePoint(pointId) {
   state.selectedPointId = pointId;
   state.selectedPinId = null;
-  state.openSelectedPopupOnce = true;
+  state.keepSelectedPopupOpen = true;
+  state.autoPanPopupOnce = false;
+  const pt = state.points.find((p) => p.id === pointId);
+  if (pt && state.map) {
+    if (state.mapMode === 'leaflet') state.map.setView([pt.lat, pt.lng], 18, { animate: false });
+    else mapSetView(pt.lat, pt.lng, 18);
+  }
   renderPinsList();
   renderTimelineFeed();
   renderMapOverlays();
   if (el('timelineFeed')) el('timelineFeed').scrollTop = 0;
-
-  const pt = state.points.find((p) => p.id === pointId);
-  if (!pt) return;
-  mapSetView(pt.lat, pt.lng, 18);
 }
 
 function buildSelectedFixBanner(pt) {
@@ -1092,7 +1207,7 @@ function buildSelectedFixBanner(pt) {
   banner.className = 'selected-fix-banner';
   banner.innerHTML = `
     <div class="selected-fix-banner-head">
-      <span class="selected-fix-badge">📍 Pinned Selection • ${formatTime(pt.timestamp)}</span>
+      <span class="selected-fix-badge"><span class="pin-3d-badge" aria-hidden="true"></span> Pinned Selection • ${formatTime(pt.timestamp)}</span>
       <div class="segment-actions">
         <a class="mini-btn" href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
         <button class="mini-btn" type="button" data-clear-selected title="Clear selection">✕</button>
@@ -1115,13 +1230,21 @@ function createTimelineCardElement(pt, idx, fromFullscreen = false) {
   const card = document.createElement('div');
   card.className = `segment-card ${isSelected ? 'selected' : ''}`;
   card.addEventListener('click', () => {
-    if (fromFullscreen) closeFullViewModal();
+    if (fromFullscreen) {
+      closeFullViewModal();
+      selectTimelinePoint(pt.id);
+      return;
+    }
+    if (state.selectedPointId === pt.id) {
+      clearAllSelections();
+      return;
+    }
     selectTimelinePoint(pt.id);
   });
 
   card.innerHTML = `
     <div class="segment-top">
-      <div class="segment-title">${isSelected ? '📌 ' : ''}${idx === 0 ? 'Latest Position' : 'Tracked Fix'}</div>
+      <div class="segment-title">${isSelected ? '<span class="pin-3d-badge" aria-hidden="true"></span> ' : ''}${idx === 0 ? 'Latest Position' : 'Tracked Fix'}</div>
       <div class="segment-time">${formatTime(pt.timestamp)}</div>
     </div>
     <div class="segment-coords">
@@ -1216,6 +1339,10 @@ function renderFullViewContent() {
     if (state.pins.length === 0) {
       body.innerHTML = '<div class="empty-mini">No pinned locations yet.</div>';
       return;
+    }
+    if (state.selectedPinId) {
+      const selectedPin = state.pins.find((p) => p.id === state.selectedPinId);
+      if (selectedPin) body.appendChild(buildSelectedPinBanner(selectedPin));
     }
     const orderedPins = [...state.pins].sort((a, b) => {
       if (a.id === state.selectedPinId) return -1;
@@ -1348,23 +1475,80 @@ function bindEvents() {
     if (e.target === el('fullViewModal')) closeFullViewModal();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.fullViewMode) closeFullViewModal();
+    if (e.key !== 'Escape') return;
+    if (state.fullViewMode) closeFullViewModal();
+    else if (state.selectedPointId || state.selectedPinId) clearAllSelections();
   });
   el('btnProfile').addEventListener('click', openProfileModal);
+  el('tabProfileCreateBtn')?.addEventListener('click', () => setProfileModalTab('create'));
+  el('tabProfileRestoreBtn')?.addEventListener('click', () => setProfileModalTab('restore'));
+  el('btnCancelRestoreModal')?.addEventListener('click', () => {
+    el('profileModal')?.classList.add('hidden');
+  });
+  el('btnRestoreProfileById')?.addEventListener('click', restoreProfileByUniqueId);
+  el('profileRestoreIdInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') restoreProfileByUniqueId();
+  });
+  el('btnSwitchNewProfile')?.addEventListener('click', () => {
+    state.creatingNewProfile = true;
+    el('profileNameInput').value = '';
+    el('profileContactInput').value = '';
+    const idBadge = el('profileIdBadge');
+    if (idBadge) {
+      idBadge.textContent = 'Creating brand-new unique user account';
+      idBadge.classList.remove('hidden');
+    }
+    el('btnSwitchNewProfile')?.classList.add('hidden');
+    updateProfileBadgePreview();
+    el('profileNameInput').focus();
+  });
   el('btnCancelProfileModal').addEventListener('click', () => {
+    state.creatingNewProfile = false;
     el('profileModal').classList.add('hidden');
   });
   el('btnSaveProfileModal').addEventListener('click', saveProfileModal);
+  el('profileNameInput').addEventListener('input', updateProfileBadgePreview);
   el('profileNameInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') saveProfileModal();
   });
   el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((swatch) => {
     swatch.addEventListener('click', () => {
-      el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
-      swatch.classList.add('selected');
-      state.selectedProfileColor = swatch.getAttribute('data-color') || '#2563eb';
-    });
+    el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    swatch.classList.add('selected');
+    state.selectedProfileColor = swatch.getAttribute('data-color') || '#2563eb';
+    updateProfileBadgePreview();
   });
+  });
+  el('btnProfileApplySolid')?.addEventListener('click', () => {
+    const col = el('profileCustomColorA')?.value || '#2563eb';
+    el('profileColorSwatches')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    state.selectedProfileColor = col;
+    updateProfileBadgePreview();
+  });
+  el('btnProfileApplyGradient')?.addEventListener('click', () => {
+    const colA = el('profileCustomColorA')?.value || '#2563eb';
+    const colB = el('profileCustomColorB')?.value || '#06b6d4';
+    el('profileColorSwatches')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    state.selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
+    updateProfileBadgePreview();
+  });
+  el('profileCustomColorA')?.addEventListener('input', () => {
+    const colA = el('profileCustomColorA').value;
+    const colB = el('profileCustomColorB')?.value || '#06b6d4';
+    el('profileColorSwatches')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    state.selectedProfileColor = String(state.selectedProfileColor).includes('gradient')
+      ? `linear-gradient(135deg, ${colA}, ${colB})`
+      : colA;
+    updateProfileBadgePreview();
+  });
+  el('profileCustomColorB')?.addEventListener('input', () => {
+    const colA = el('profileCustomColorA')?.value || '#2563eb';
+    const colB = el('profileCustomColorB').value;
+    el('profileColorSwatches')?.querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+    state.selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
+    updateProfileBadgePreview();
+  });
+  el('btnToggleTracking')?.addEventListener('click', toggleTrackingActive);
 
   el('btnInstallApp').addEventListener('click', triggerAppInstall);
   el('btnCloseInstallModal').addEventListener('click', () => {
@@ -1397,19 +1581,29 @@ function bindEvents() {
     }
   });
 
-  el('btnExportMenu').addEventListener('click', () => {
-    el('exportDropdown').classList.toggle('hidden');
+  el('btnExportMenu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    el('exportDropdown')?.classList.toggle('hidden');
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.dropdown')) el('exportDropdown').classList.add('hidden');
+    if (!e.target.closest('.dropdown')) el('exportDropdown')?.classList.add('hidden');
+    if (state.selectedPointId || state.selectedPinId) {
+      const insideSelectable = e.target.closest(
+        '.pin-row, .segment-card, .selected-fix-banner, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, .leaflet-control, .fullscreen-sheet, .modal, .toast, #map'
+      );
+      if (!insideSelectable) {
+        clearAllSelections();
+      }
+    }
   });
   el('toastCloseBtn')?.addEventListener('click', hideToast);
   el('toast')?.addEventListener('mouseenter', () => clearTimeout(showToast._t));
 
-  el('exportDropdown').querySelectorAll('button').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+  el('exportDropdown')?.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
       const fmt = btn.getAttribute('data-export');
-      el('exportDropdown').classList.add('hidden');
+      el('exportDropdown')?.classList.add('hidden');
       await exportTimeline(fmt);
     });
   });
@@ -1559,11 +1753,15 @@ function initDraggableLocateMeButton() {
 }
 
 async function syncServerLatestFix() {
+  if (!state.trackingActive) return;
   try {
     const resp = await fetch('/api/latest');
     if (!resp.ok) return;
     const data = await resp.json();
-    if (data.latest) {
+    if (
+      data.latest &&
+      (!state.profile?.id || !data.latest.userId || data.latest.userId === state.profile.id)
+    ) {
       await updateLiveHud(data.latest, state.browserGpsActive ? 'Live GPS' : 'Live Auto-Track');
     }
   } catch {
@@ -1575,37 +1773,191 @@ async function exportTimeline(format) {
   const datePart = state.activeDate || 'all';
   const userQuery = state.profile?.id ? `&userId=${encodeURIComponent(state.profile.id)}` : '';
   const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}`;
+  const extMap = {
+    excel: 'xls',
+    xls: 'xls',
+    xlsx: 'xls',
+    csv: 'csv',
+    geojson: 'geojson',
+    gpx: 'gpx',
+    kml: 'kml',
+    json: 'json',
+  };
+  const ext = extMap[format] || 'json';
+  const slugBase = (state.profile?.name || 'timeline')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'user';
+  const filename = `${slugBase}-timeline-${datePart}.${ext}`;
+  const exportBtn = el('btnExportMenu');
+  const toastEl = el('toast');
+  if (exportBtn) {
+    exportBtn.classList.remove('is-exported');
+    exportBtn.classList.add('is-exporting');
+    exportBtn.textContent = '⏳ Exporting…';
+  }
+  toastEl?.classList.add('is-downloading');
+  showToast(`Downloading ${filename}…`);
+
   try {
-    const resp = await fetch(url);
+    const [resp] = await Promise.all([
+      fetch(url),
+      new Promise((r) => setTimeout(r, 450)),
+    ]);
     if (!resp.ok) throw new Error('Export failed');
     const blob = await resp.blob();
-    const ext = format === 'geojson' ? 'geojson' : format === 'gpx' ? 'gpx' : 'json';
-    const filename = `timeline-${datePart}.${ext}`;
     const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = objUrl;
     a.download = filename;
+    a.style.display = 'none';
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(objUrl), 2000);
-    showToast(`Exported ${filename}`);
-  } catch (err) {
-    showToast(err.message || 'Export failed');
+    setTimeout(() => URL.revokeObjectURL(objUrl), 15000);
+    toastEl?.classList.remove('is-downloading');
+    if (exportBtn) {
+      exportBtn.classList.remove('is-exporting');
+      exportBtn.classList.add('is-exported');
+      exportBtn.textContent = '✓ Exported';
+      setTimeout(() => {
+        exportBtn.classList.remove('is-exported');
+        exportBtn.textContent = 'Export ▾';
+      }, 1800);
+    }
+    showToast(`Downloaded ${filename}`);
+  } catch {
+    toastEl?.classList.remove('is-downloading');
+    if (exportBtn) {
+      exportBtn.classList.remove('is-exporting');
+      exportBtn.textContent = 'Export ▾';
+    }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(`Downloading ${filename}…`);
   }
 }
 
+const TRACKING_ACTIVE_STORAGE_KEY = 'geotimeline_tracking_active';
+
+function getTrackingStorageKey(userId = state.profile?.id || '') {
+  return userId ? `${TRACKING_ACTIVE_STORAGE_KEY}_${userId}` : TRACKING_ACTIVE_STORAGE_KEY;
+}
+
+function stopSilentBrowserGps() {
+  if (state.watchId !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(state.watchId);
+  }
+  state.watchId = null;
+  state.browserGpsActive = false;
+}
+
+function applyTrackingStatusUI() {
+  const active = state.trackingActive;
+  const toggleBtn = el('btnToggleTracking');
+  const pulseDot = el('trackerPulseDot');
+  const gpsBadge = el('gpsStatusBadge');
+  const gpsText = el('gpsStatusText');
+
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('is-running', active);
+    toggleBtn.classList.toggle('is-stopped', !active);
+    toggleBtn.textContent = active ? '⏹ Stop' : '▶ Start';
+    toggleBtn.title = active ? 'Stop live GPS tracking' : 'Start live GPS tracking';
+  }
+  if (pulseDot) pulseDot.classList.toggle('is-stopped', !active);
+  if (gpsBadge) {
+    gpsBadge.classList.toggle('active', active);
+    gpsBadge.classList.toggle('is-stopped', !active);
+  }
+  if (gpsText) {
+    gpsText.textContent = active
+      ? state.browserGpsActive
+        ? 'Live GPS'
+        : 'Live Auto-Track'
+      : 'Last Location';
+  }
+}
+
+async function syncTrackingStateFromServer() {
+  const userId = state.profile?.id || '';
+  if (!userId) return;
+  const key = getTrackingStorageKey(userId);
+  let active = true;
+  try {
+    const stored = localStorage.getItem(key);
+    if (stored === 'false') active = false;
+  } catch {
+    // Ignore storage error
+  }
+  try {
+    const resp = await fetch(`/api/tracking?userId=${encodeURIComponent(userId)}`);
+    if (resp.ok) {
+      const data = await resp.json();
+      if (typeof data.active === 'boolean') active = data.active;
+      localStorage.setItem(key, String(active));
+    }
+  } catch {
+    // Keep cached state offline
+  }
+  const changed = state.trackingActive !== active;
+  state.trackingActive = active;
+  if (!active) {
+    stopSilentBrowserGps();
+  } else if (changed) {
+    await tryAutoStartBrowserGps();
+  }
+  applyTrackingStatusUI();
+}
+
+async function toggleTrackingActive() {
+  const userId = state.profile?.id || '';
+  if (!userId) return;
+  const key = getTrackingStorageKey(userId);
+  const next = !state.trackingActive;
+  state.trackingActive = next;
+  try {
+    localStorage.setItem(key, String(next));
+  } catch {
+    // Ignore storage error
+  }
+
+  if (next) {
+    await tryAutoStartBrowserGps();
+  } else {
+    stopSilentBrowserGps();
+  }
+  applyTrackingStatusUI();
+
+  try {
+    await fetch('/api/tracking', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, active: next }),
+    });
+  } catch {
+    // Local pause still active
+  }
+  showToast(next ? 'Live location tracking started' : 'Tracking paused — showing Last Location');
+}
+
 async function tryAutoStartBrowserGps() {
-  if (!navigator.geolocation) return;
+  if (!state.trackingActive || !navigator.geolocation) return;
   if (state.profile?.id) {
     startSilentBrowserGps();
+    applyTrackingStatusUI();
     return;
   }
   if (!navigator.permissions) return;
   try {
     const perm = await navigator.permissions.query({ name: 'geolocation' });
-    if (perm.state === 'granted') {
+    if (perm.state === 'granted' && state.trackingActive) {
       startSilentBrowserGps();
+      applyTrackingStatusUI();
     }
   } catch {
     // Permissions API unavailable
@@ -1614,16 +1966,49 @@ async function tryAutoStartBrowserGps() {
 
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
 
+function saveActiveTabProfile(user) {
+  try {
+    sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
+    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function handleDeletedUserRedirect() {
+  const deletedId = state.profile?.id || '';
+  state.profile = null;
+  state.points = [];
+  state.pins = [];
+  stopSilentBrowserGps();
+  try {
+    sessionStorage.removeItem(PROFILE_STORAGE_KEY);
+    const localRaw = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || 'null');
+    if (!localRaw || !deletedId || localRaw.id === deletedId) {
+      localStorage.removeItem(PROFILE_STORAGE_KEY);
+    }
+  } catch {
+    localStorage.removeItem(PROFILE_STORAGE_KEY);
+  }
+  window.location.replace('/');
+}
+
 function renderProfileChip() {
   const dot = el('profileAvatarDot');
   const label = el('profileNameChip');
+  const btn = el('btnProfile');
   if (!dot || !label) return;
   if (state.profile?.name) {
     dot.textContent = state.profile.name.trim()[0].toUpperCase();
+    dot.classList.remove('is-two-char');
     dot.style.background = state.profile.avatarColor || '#2563eb';
     label.textContent = state.profile.name;
+    if (btn && state.profile.userCode) {
+      btn.title = `${state.profile.name} (${state.profile.userCode})`;
+    }
   } else {
-    dot.textContent = '?';
+    dot.textContent = 'BA';
+    dot.classList.add('is-two-char');
     dot.style.background = '#64748b';
     label.textContent = 'Set Profile';
   }
@@ -1631,12 +2016,13 @@ function renderProfileChip() {
 
 function loadProfileFromStorage() {
   try {
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+    const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY) || localStorage.getItem(PROFILE_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.id && parsed.name) {
         state.profile = parsed;
         state.selectedProfileColor = parsed.avatarColor || '#2563eb';
+        sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(parsed));
       }
     }
   } catch {
@@ -1645,14 +2031,110 @@ function loadProfileFromStorage() {
   renderProfileChip();
 }
 
+function updateProfileBadgePreview() {
+  const dot = el('profileBadgePreview');
+  const typedName = state.creatingNewProfile
+    ? el('profileNameInput')?.value.trim() || ''
+    : el('profileNameInput')?.value.trim() || state.profile?.name || '';
+  const colorVal = state.selectedProfileColor || '#2563eb';
+  if (dot) {
+    dot.textContent = typedName ? typedName[0].toUpperCase() : 'BA';
+    dot.classList.toggle('is-two-char', !typedName);
+    dot.style.background = colorVal;
+  }
+  const isGrad = String(colorVal).includes('gradient');
+  el('btnProfileApplySolid')?.classList.toggle('is-active', !isGrad);
+  el('btnProfileApplyGradient')?.classList.toggle('is-active', isGrad);
+  el('profileColorWellB')?.classList.toggle('hidden', !isGrad);
+
+  const hexMatches = String(colorVal).match(/#[0-9a-fA-F]{6}/g);
+  if (hexMatches?.length) {
+    if (el('profileCustomColorA')) el('profileCustomColorA').value = hexMatches[0];
+    if (hexMatches[1] && el('profileCustomColorB')) el('profileCustomColorB').value = hexMatches[1];
+  }
+}
+
+function setProfileModalTab(tab = 'create') {
+  const isRestore = tab === 'restore';
+  el('tabProfileCreateBtn')?.classList.toggle('active', !isRestore);
+  el('tabProfileRestoreBtn')?.classList.toggle('active', isRestore);
+  el('profileCreatePane')?.classList.toggle('hidden', isRestore);
+  el('profileRestorePane')?.classList.toggle('hidden', !isRestore);
+  if (isRestore) {
+    setTimeout(() => el('profileRestoreIdInput')?.focus(), 40);
+  } else {
+    setTimeout(() => el('profileNameInput')?.focus(), 40);
+  }
+}
+
+async function restoreProfileByUniqueId() {
+  const uniqueId = el('profileRestoreIdInput')?.value.trim() || '';
+  if (!uniqueId) {
+    showToast('Enter your Unique ID (e.g. BA-13BA01 or usr_...)');
+    el('profileRestoreIdInput')?.focus();
+    return;
+  }
+  try {
+    const resp = await fetch('/api/users/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uniqueId }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.user) {
+      showToast(data.error || 'Account not found for that Unique ID');
+      return;
+    }
+    state.profile = data.user;
+    state.selectedProfileColor = data.user.avatarColor || '#2563eb';
+    state.selectedPointId = null;
+    state.selectedPinId = null;
+    state.livePosition = null;
+    state.lastBrowserFix = null;
+    state.keepSelectedPopupOpen = false;
+    stopSilentBrowserGps();
+    saveActiveTabProfile(data.user);
+    renderProfileChip();
+    el('profileModal')?.classList.add('hidden');
+    showToast(`Restored account: ${data.user.name} (${data.user.userCode || data.user.id})`);
+    await syncTrackingStateFromServer();
+    await loadTimeline(false);
+    await tryAutoStartBrowserGps();
+    const pts = state.points || [];
+    if (pts.length > 0) {
+      mapFitBounds(pts.map((p) => [p.lat, p.lng]));
+    }
+  } catch {
+    showToast('Unable to verify Unique ID right now');
+  }
+}
+
 function openProfileModal() {
+  state.creatingNewProfile = false;
+  setProfileModalTab('create');
   el('profileNameInput').value = state.profile?.name || '';
   el('profileContactInput').value = state.profile?.contact || '';
+  if (el('profileRestoreIdInput')) el('profileRestoreIdInput').value = '';
   const activeColor = state.profile?.avatarColor || '#2563eb';
   state.selectedProfileColor = activeColor;
   el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((s) => {
     s.classList.toggle('selected', s.getAttribute('data-color') === activeColor);
   });
+  updateProfileBadgePreview();
+  const idBadge = el('profileIdBadge');
+  if (idBadge) {
+    if (state.profile?.id) {
+      const code = state.profile.userCode || `BA-${state.profile.id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
+      idBadge.textContent = `Unique ID: ${code} (${state.profile.id})`;
+      idBadge.classList.remove('hidden');
+    } else {
+      idBadge.classList.add('hidden');
+    }
+  }
+  const newBtn = el('btnSwitchNewProfile');
+  if (newBtn) {
+    newBtn.classList.toggle('hidden', !state.profile?.id);
+  }
   const cancelBtn = el('btnCancelProfileModal');
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !state.profile?.id);
@@ -1669,11 +2151,12 @@ async function saveProfileModal() {
     return;
   }
   const contact = el('profileContactInput').value.trim();
+  const useId = state.creatingNewProfile ? undefined : state.profile?.id;
   const resp = await fetch('/api/users', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      id: state.profile?.id,
+      id: useId,
       name,
       contact,
       avatarColor: state.selectedProfileColor,
@@ -1684,16 +2167,20 @@ async function saveProfileModal() {
     showToast(data.error || 'Could not save profile');
     return;
   }
+  const isBrandNewUser = state.creatingNewProfile || !state.profile?.id;
+  state.creatingNewProfile = false;
   state.profile = data.user;
-  try {
-    localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
-  } catch {
-    // Ignore storage error
-  }
+  saveActiveTabProfile(data.user);
   renderProfileChip();
   el('profileModal').classList.add('hidden');
-  showToast(`Profile active: ${data.user.name}`);
-  if (state.livePosition) {
+  showToast(`Profile active: ${data.user.name} (${data.user.userCode || data.user.id})`);
+  if (isBrandNewUser) {
+    state.livePosition = null;
+    state.lastBrowserFix = null;
+    stopSilentBrowserGps();
+    await syncTrackingStateFromServer();
+    await tryAutoStartBrowserGps();
+  } else if (state.trackingActive && state.livePosition) {
     await persistPoint({ ...state.livePosition, source: 'gps' }).catch(() => {});
   }
   await loadTimeline(false);
@@ -1734,7 +2221,17 @@ function openSiteAdminLoginModal() {
   }
   const modal = el('siteAdminLoginModal');
   if (!modal) return;
-  if (el('siteAdminPasswordInput')) el('siteAdminPasswordInput').value = '';
+  const pwdInput = el('siteAdminPasswordInput');
+  const toggleBtn = el('btnToggleSiteAdminPwd');
+  if (pwdInput) {
+    pwdInput.value = '';
+    pwdInput.type = 'password';
+  }
+  if (toggleBtn) {
+    toggleBtn.classList.remove('is-visible');
+    toggleBtn.setAttribute('aria-label', 'Show password');
+    toggleBtn.setAttribute('title', 'Show password');
+  }
   modal.classList.remove('hidden');
   setTimeout(() => el('siteAdminIdInput')?.focus(), 40);
 }
@@ -1772,7 +2269,16 @@ async function submitSiteAdminLogin() {
 
 function initHiddenAdminShortcuts() {
   el('btnProfileAdminA')?.addEventListener('click', openSiteAdminLoginModal);
-  el('btnTrackerAdminA')?.addEventListener('click', openSiteAdminLoginModal);
+  el('btnToggleSiteAdminPwd')?.addEventListener('click', () => {
+    const input = el('siteAdminPasswordInput');
+    const btn = el('btnToggleSiteAdminPwd');
+    if (!input || !btn) return;
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('is-visible', show);
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.setAttribute('title', show ? 'Hide password' : 'Show password');
+  });
   el('btnCancelSiteAdminLogin')?.addEventListener('click', () => {
     el('siteAdminLoginModal')?.classList.add('hidden');
     if (!state.profile?.id) openProfileModal();
@@ -1815,34 +2321,48 @@ function initHiddenAdminShortcuts() {
 
 (async function boot() {
   loadProfileFromStorage();
+  if (!state.profile?.id || !state.profile?.name) {
+    // New user -> show the onboarding Landing Page to create profile
+    window.location.replace('/');
+    return;
+  }
+
+  try {
+    const verifyResp = await fetch(`/api/users/${encodeURIComponent(state.profile.id)}`);
+    if (verifyResp.status === 404) {
+      handleDeletedUserRedirect();
+      return;
+    }
+    if (verifyResp.ok) {
+      const verifyData = await verifyResp.json();
+      if (verifyData.user) {
+        state.profile = verifyData.user;
+        saveActiveTabProfile(verifyData.user);
+        renderProfileChip();
+      }
+    }
+  } catch {
+    // Continue offline if server temporarily unreachable
+  }
+
   initPwaSupport();
   initHiddenAdminShortcuts();
   bindEvents();
   await initMap();
+  await syncTrackingStateFromServer();
   await syncServerLatestFix();
   await loadTimeline(false);
   await tryAutoStartBrowserGps();
 
-  // Sync existing profile silently to server (e.g. after Vercel cold start)
-  if (state.profile?.id && state.profile?.name) {
-    fetch('/api/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(state.profile),
-    }).catch(() => {});
-  } else {
-    // First-time visit: ask user to create profile
-    openProfileModal();
-  }
-
   setInterval(() => {
     syncServerLatestFix();
+    syncTrackingStateFromServer();
     loadTimeline(true).catch(() => {});
   }, 2500);
 
   initBackgroundResilience({
     getLatestPoint: () =>
-      state.livePosition && state.profile?.id
+      state.trackingActive && state.livePosition && state.profile?.id
         ? {
             ...state.livePosition,
             source: 'gps',
@@ -1851,9 +2371,10 @@ function initHiddenAdminShortcuts() {
           }
         : null,
     onResumeTick: () => {
-      if (navigator.geolocation && state.profile?.id) {
+      if (state.trackingActive && navigator.geolocation && state.profile?.id) {
         navigator.geolocation.getCurrentPosition(
           async (position) => {
+            if (!state.trackingActive) return;
             const c = position.coords;
             const pos = {
               lat: Number(c.latitude.toFixed(7)),
