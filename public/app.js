@@ -2323,8 +2323,11 @@ function initHiddenAdminShortcuts() {
   loadProfileFromStorage();
   if (!state.profile?.id || !state.profile?.name) {
     // New user -> show the onboarding Landing Page to create profile
-    window.location.replace('/');
-    return;
+    const path = window.location.pathname || '/';
+    if (path !== '/' && path !== '/index.html') {
+      window.location.replace('/');
+      return;
+    }
   }
 
   try {

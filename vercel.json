@@ -13,16 +13,16 @@
       "destination": "/api"
     },
     {
-      "source": "/",
-      "destination": "/landing.html"
-    },
-    {
       "source": "/tracker",
-      "destination": "/index.html"
+      "destination": "/tracker.html"
     },
     {
       "source": "/admin",
       "destination": "/admin.html"
+    },
+    {
+      "source": "/landing.html",
+      "destination": "/index.html"
     }
   ],
   "headers": [

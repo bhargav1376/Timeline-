@@ -2,7 +2,7 @@
   "name": "GeoTimeline — Live Location Tracker",
   "short_name": "GeoTimeline",
   "description": "Always-on exact lat/lng location timeline tracker with named pins and Google Maps links.",
-  "start_url": "/tracker",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

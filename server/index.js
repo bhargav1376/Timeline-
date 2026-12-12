@@ -1065,10 +1065,10 @@ function createAppHandler(options = {}) {
 
     // Static file serving from public/
     const resolvedReqPath =
-      pathname === '/'
-        ? '/landing.html'
+      pathname === '/' || pathname === '/landing.html'
+        ? '/index.html'
         : pathname === '/tracker'
-          ? '/index.html'
+          ? '/tracker.html'
           : pathname === '/admin'
             ? '/admin.html'
             : pathname;
@@ -1082,7 +1082,7 @@ function createAppHandler(options = {}) {
 
     fs.stat(filePath, (err, stat) => {
       if (err || !stat.isFile()) {
-        filePath = path.join(publicDir, 'landing.html');
+        filePath = path.join(publicDir, 'index.html');
       }
       fs.readFile(filePath, (readErr, content) => {
         if (readErr) {
