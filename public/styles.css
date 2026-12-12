@@ -2676,6 +2676,27 @@ html[data-theme="light"] .toast {
   background: rgba(16, 185, 129, 0.28);
 }
 
+.admin-cloud-notice {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.admin-cloud-notice code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: #ffffff;
+}
+
 .hidden {
   display: none !important;
 }

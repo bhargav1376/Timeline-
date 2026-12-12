@@ -3,9 +3,12 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 class TimelineStorage {
-  constructor(filePath) {
+  constructor(filePath, options = {}) {
     this.filePath = filePath;
+    this.enableCloud = options.enableCloud !== false;
     this.cloudDirty = false;
+    this.pgOps = [];
+    this._pgAdapter = null;
     this.data = {
       points: [],
       places: {},
@@ -65,7 +68,23 @@ class TimelineStorage {
     }
   }
 
+  _getPgConnectionString() {
+    if (!this.enableCloud) return '';
+    return (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
+  }
+
+  _getPgAdapter() {
+    const connStr = this._getPgConnectionString();
+    if (!connStr) return null;
+    if (!this._pgAdapter || this._pgAdapter.connectionString !== connStr) {
+      const { PgTimelineAdapter } = require('./pgStore');
+      this._pgAdapter = new PgTimelineAdapter(connStr);
+    }
+    return this._pgAdapter;
+  }
+
   _getCloudConfig() {
+    if (!this.enableCloud) return null;
     const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
     const token = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
     const key = (process.env.GEOTIMELINE_CLOUD_KEY || 'geotimeline:store:v1').trim();
@@ -73,7 +92,7 @@ class TimelineStorage {
   }
 
   hasCloudStore() {
-    return Boolean(this._getCloudConfig());
+    return Boolean(this._getPgConnectionString() || this._getCloudConfig());
   }
 
   isPersistentMode() {
@@ -81,6 +100,21 @@ class TimelineStorage {
   }
 
   async syncFromCloud() {
+    const pg = this._getPgAdapter();
+    if (pg) {
+      try {
+        const loaded = await pg.loadAllData();
+        this.data = loaded;
+        this.pgOps = [];
+        this.cloudDirty = false;
+        this._writeLocalDisk();
+        return true;
+      } catch (err) {
+        console.error('[Storage PG sync error]', err.message);
+        return false;
+      }
+    }
+
     const cfg = this._getCloudConfig();
     if (!cfg) return false;
     try {
@@ -112,20 +146,86 @@ class TimelineStorage {
     return false;
   }
 
+  async seedCloudIfEmpty(localSnapshot) {
+    const pg = this._getPgAdapter();
+    if (!pg || !localSnapshot) return false;
+    await pg.ensureSchema();
+    const remote = await pg.loadAllData();
+    const hasRemote =
+      Object.keys(remote.users || {}).length > 0 ||
+      (remote.points || []).length > 0 ||
+      (remote.pins || []).length > 0;
+    if (hasRemote) {
+      this.data = remote;
+      this.pgOps = [];
+      this.cloudDirty = false;
+      this._writeLocalDisk();
+      return false;
+    }
+
+    const ops = [];
+    for (const u of Object.values(localSnapshot.users || {})) {
+      ops.push({ type: 'upsertUser', user: u });
+    }
+    for (const pin of localSnapshot.pins || []) {
+      ops.push({ type: 'addPin', pin });
+    }
+    for (const pt of localSnapshot.points || []) {
+      ops.push({ type: 'upsertPoint', point: pt });
+    }
+    for (const [placeKey, place] of Object.entries(localSnapshot.places || {})) {
+      ops.push({ type: 'upsertPlace', placeKey, place });
+    }
+    if (localSnapshot.hostUserId) {
+      ops.push({ type: 'setHostUser' });
+    }
+    if (ops.length > 0) {
+      await pg.flushOps(ops, {
+        hostUserId: localSnapshot.hostUserId || '',
+        deletedUserIds: localSnapshot.deletedUserIds || [],
+        trackingByUser: localSnapshot.trackingByUser || {},
+      });
+    }
+    await this.syncFromCloud();
+    return true;
+  }
+
   async flushToCloud() {
+    const pg = this._getPgAdapter();
+    if (pg) {
+      if (this.pgOps.length === 0) {
+        this.cloudDirty = false;
+        return true;
+      }
+      const ops = this.pgOps.splice(0, this.pgOps.length);
+      try {
+        await pg.flushOps(ops, {
+          hostUserId: this.data.hostUserId || '',
+          deletedUserIds: this.data.deletedUserIds || [],
+          trackingByUser: this.data.trackingByUser || {},
+        });
+        this.cloudDirty = this.pgOps.length > 0;
+        return true;
+      } catch (err) {
+        this.pgOps.unshift(...ops);
+        console.error('[Storage PG flush error]', err.message);
+        return false;
+      }
+    }
+
     const cfg = this._getCloudConfig();
     if (!cfg) {
       this.cloudDirty = false;
       return false;
     }
     try {
-      const resp = await fetch(`${cfg.url}/set/${encodeURIComponent(cfg.key)}`, {
+      const resp = await fetch(`${cfg.url}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${cfg.token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(this.data),
+        body: JSON.stringify(['SET', cfg.key, JSON.stringify(this.data)]),
       });
       if (resp.ok) {
         this.cloudDirty = false;
@@ -264,6 +364,7 @@ class TimelineStorage {
     const clean = typeof userId === 'string' ? userId.trim().slice(0, 80) : '';
     if (this.data.hostUserId === clean) return;
     this.data.hostUserId = clean;
+    this.pgOps.push({ type: 'setHostUser' });
     this._persist();
   }
 
@@ -292,6 +393,7 @@ class TimelineStorage {
       this.data.users[clean].trackingActive = next;
       this.data.users[clean].updatedAt = new Date().toISOString();
     }
+    this.pgOps.push({ type: 'setTracking', userId: clean, active: next });
     this._persist();
     return next;
   }
@@ -343,6 +445,7 @@ class TimelineStorage {
       updatedAt: new Date().toISOString(),
     };
     this.data.users[id] = record;
+    this.pgOps.push({ type: 'upsertUser', user: record }, { type: 'setDeletedUsers' });
     this._persist();
     return record;
   }
@@ -374,6 +477,7 @@ class TimelineStorage {
     const removedPoints = beforePts - this.data.points.length;
     const removedPins = beforePins - this.data.pins.length;
     if (hadUser || removedPoints > 0 || removedPins > 0) {
+      this.pgOps.push({ type: 'deleteUser', userId });
       this._persist();
       return { deleted: true, removedPoints, removedPins };
     }
@@ -381,20 +485,40 @@ class TimelineStorage {
   }
 
   addPin(pin) {
+    const cleanId =
+      typeof pin.id === 'string' && pin.id.trim() ? pin.id.trim().slice(0, 80) : '';
+    if (cleanId) {
+      const existingById = this.data.pins.find((p) => p.id === cleanId);
+      if (existingById) return existingById;
+    }
+    const cleanName = String(pin.name || 'Pinned Spot').trim().slice(0, 120);
+    const cleanLat = Number(Number(pin.lat).toFixed(7));
+    const cleanLng = Number(Number(pin.lng).toFixed(7));
+    const cleanUserId = typeof pin.userId === 'string' ? pin.userId.trim().slice(0, 80) : '';
+    const dupPin = this.data.pins.find(
+      (p) =>
+        (p.userId || '') === cleanUserId &&
+        p.name === cleanName &&
+        Math.abs(p.lat - cleanLat) < 0.000001 &&
+        Math.abs(p.lng - cleanLng) < 0.000001
+    );
+    if (dupPin) return dupPin;
+
     const record = {
-      id: `pin_${crypto.randomUUID()}`,
-      name: String(pin.name || 'Pinned Spot').trim().slice(0, 120),
-      lat: Number(Number(pin.lat).toFixed(7)),
-      lng: Number(Number(pin.lng).toFixed(7)),
+      id: cleanId || `pin_${crypto.randomUUID()}`,
+      name: cleanName,
+      lat: cleanLat,
+      lng: cleanLng,
       accuracy: pin.accuracy ?? null,
       altitude: pin.altitude ?? null,
       address: String(pin.address || '').trim().slice(0, 240),
       category: String(pin.category || 'pin').trim().slice(0, 40),
-      userId: typeof pin.userId === 'string' ? pin.userId.trim().slice(0, 80) : '',
+      userId: cleanUserId,
       userName: typeof pin.userName === 'string' ? pin.userName.trim().slice(0, 80) : '',
       timestamp: pin.timestamp || new Date().toISOString(),
     };
     this.data.pins.push(record);
+    this.pgOps.push({ type: 'addPin', pin: record });
     this._persist();
     return record;
   }
@@ -403,6 +527,7 @@ class TimelineStorage {
     const before = this.data.pins.length;
     this.data.pins = this.data.pins.filter((p) => p.id !== id);
     if (this.data.pins.length !== before) {
+      this.pgOps.push({ type: 'deletePin', id });
       this._persist();
       return true;
     }
@@ -415,6 +540,7 @@ class TimelineStorage {
       .find((existing) => this._isSameSpot(existing, point));
     if (recentMatch) {
       if (this._mergeMetadata(recentMatch, point)) {
+        this.pgOps.push({ type: 'upsertPoint', point: recentMatch });
         this._persist();
       }
       return recentMatch;
@@ -425,8 +551,21 @@ class TimelineStorage {
       id: point.id || `pt_${crypto.randomUUID()}`,
     };
     this.data.points.push(record);
+    this.pgOps.push({ type: 'upsertPoint', point: record });
     this._persist();
     return record;
+  }
+
+  markPointUpdated(point) {
+    if (point?.id) {
+      this.pgOps.push({ type: 'upsertPoint', point });
+    }
+  }
+
+  markPinUpdated(pin) {
+    if (pin?.id) {
+      this.pgOps.push({ type: 'addPin', pin });
+    }
   }
 
   persistNow() {
@@ -434,12 +573,25 @@ class TimelineStorage {
   }
 
   addPointsBatch(points) {
-    const added = points.map((pt) => ({
-      ...pt,
-      id: pt.id || `pt_${crypto.randomUUID()}`,
-    }));
-    this.data.points.push(...added);
-    this._persist();
+    const existingIds = new Set(this.data.points.map((p) => p.id).filter(Boolean));
+    const added = [];
+    for (const pt of points) {
+      const pid = typeof pt.id === 'string' && pt.id.trim() ? pt.id.trim().slice(0, 80) : '';
+      if (pid && existingIds.has(pid)) continue;
+      const dupSpot = this.data.points.some((existing) => this._isSameSpot(existing, pt));
+      if (dupSpot) continue;
+      const record = {
+        ...pt,
+        id: pid || `pt_${crypto.randomUUID()}`,
+      };
+      existingIds.add(record.id);
+      this.data.points.push(record);
+      this.pgOps.push({ type: 'upsertPoint', point: record });
+      added.push(record);
+    }
+    if (added.length > 0) {
+      this._persist();
+    }
     return added;
   }
 
@@ -457,6 +609,7 @@ class TimelineStorage {
       ...(typeof updates.notes === 'string' ? { notes: updates.notes.trim().slice(0, 500) } : {}),
       updatedAt: new Date().toISOString(),
     };
+    this.pgOps.push({ type: 'upsertPlace', placeKey, place: this.data.places[placeKey] });
     this._persist();
     return this.data.places[placeKey];
   }
@@ -465,6 +618,7 @@ class TimelineStorage {
     const before = this.data.points.length;
     this.data.points = this.data.points.filter((p) => p.id !== id);
     if (this.data.points.length !== before) {
+      this.pgOps.push({ type: 'deletePoint', id });
       this._persist();
       return true;
     }
@@ -476,11 +630,15 @@ class TimelineStorage {
     if (!predicate) {
       this.data.points = [];
       this.data.places = {};
-    } else {
-      this.data.points = this.data.points.filter((p) => !predicate(p));
+      this.pgOps.push({ type: 'deletePointsMany', clearAll: true });
+      this._persist();
+      return before;
     }
+    const removedIds = this.data.points.filter(predicate).map((p) => p.id);
+    this.data.points = this.data.points.filter((p) => !predicate(p));
     const removed = before - this.data.points.length;
-    if (removed > 0 || !predicate) {
+    if (removed > 0) {
+      this.pgOps.push({ type: 'deletePointsMany', ids: removedIds });
       this._persist();
     }
     return removed;

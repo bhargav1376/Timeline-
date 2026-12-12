@@ -47,6 +47,12 @@ const state = {
   selectedPointMarker: null,
   hasFittedOnce: false,
   hasFittedSelectedUser: false,
+  persistent: true,
+  cloudNoticeDismissed: false,
+  ephemeralUsersMap: new Map(),
+  ephemeralTrackOverrides: new Map(),
+  ephemeralTimelineCache: new Map(),
+  deletedUserIds: new Set(),
 };
 
 const el = (id) => document.getElementById(id);
@@ -127,6 +133,13 @@ function showAdminConfirmPop(msg) {
 async function toggleAdminUserTracking(userId, userName, nextActive) {
   if (!state.authenticated || !userId) return;
   try {
+    state.ephemeralTrackOverrides.set(userId, nextActive);
+    const cachedUser = state.ephemeralUsersMap.get(userId);
+    if (cachedUser) cachedUser.trackingActive = nextActive;
+    const listUser = state.users.find((item) => item.id === userId);
+    if (listUser) listUser.trackingActive = nextActive;
+    renderUsersList();
+
     const resp = await fetch(`/api/admin/users/${encodeURIComponent(userId)}/tracking`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
@@ -167,6 +180,10 @@ async function deleteAdminUser(userId, userName) {
     showAdminToast('Failed to delete user');
     return;
   }
+  state.deletedUserIds.add(userId);
+  state.ephemeralUsersMap.delete(userId);
+  state.ephemeralTimelineCache.delete(userId);
+  state.ephemeralTrackOverrides.delete(userId);
   if (state.selectedUserId === userId) {
     clearSelectedUser();
   }
@@ -278,7 +295,40 @@ async function fetchUsers() {
   }
   if (!resp.ok) return;
   const data = await resp.json();
-  state.users = data.users || [];
+  state.persistent = data.persistent !== false;
+  const cloudNotice = el('adminCloudNotice');
+  if (cloudNotice) {
+    cloudNotice.classList.toggle('hidden', state.persistent || state.cloudNoticeDismissed);
+  }
+
+  let incomingUsers = (data.users || []).filter((u) => !state.deletedUserIds.has(u.id));
+  if (!state.persistent) {
+    for (const u of incomingUsers) {
+      const prev = state.ephemeralUsersMap.get(u.id);
+      const prevTs = Date.parse(prev?.latestPoint?.timestamp || 0);
+      const newTs = Date.parse(u.latestPoint?.timestamp || 0);
+      const overrideTrack = state.ephemeralTrackOverrides.has(u.id)
+        ? state.ephemeralTrackOverrides.get(u.id)
+        : prev?.trackingActive !== undefined && u.trackingActive === true
+          ? prev.trackingActive
+          : u.trackingActive !== false;
+      state.ephemeralUsersMap.set(u.id, {
+        ...prev,
+        ...u,
+        pointCount: Math.max(prev?.pointCount || 0, u.pointCount || 0),
+        pinCount: Math.max(prev?.pinCount || 0, u.pinCount || 0),
+        totalDistanceMeters: Math.max(prev?.totalDistanceMeters || 0, u.totalDistanceMeters || 0),
+        latestPoint: prevTs > newTs ? prev.latestPoint : u.latestPoint || prev?.latestPoint || null,
+        trackingActive: overrideTrack,
+      });
+    }
+    incomingUsers = [...state.ephemeralUsersMap.values()].sort((a, b) => {
+      const ta = Date.parse(a.latestPoint?.timestamp || a.createdAt || 0);
+      const tb = Date.parse(b.latestPoint?.timestamp || b.createdAt || 0);
+      return tb - ta;
+    });
+  }
+  state.users = incomingUsers;
 
   el('adminUserCount').textContent = String(state.users.length);
   const totalPts = state.users.reduce((sum, u) => sum + (u.pointCount || 0), 0);
@@ -421,13 +471,48 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   }
   if (!resp.ok) return;
   const data = await resp.json();
-  state.selectedUserTimeline = data;
+  let mergedPoints = data.points || [];
+  let mergedPins = data.pins || [];
 
-  const userName = data.user?.name || state.selectedUserId;
-  const userRunning = data.user ? data.user.trackingActive !== false : true;
+  if (data.persistent === false && state.selectedUserId) {
+    let bucket = state.ephemeralTimelineCache.get(state.selectedUserId);
+    if (!bucket) {
+      bucket = { pointsById: new Map(), pinsById: new Map() };
+      state.ephemeralTimelineCache.set(state.selectedUserId, bucket);
+    }
+    for (const p of mergedPoints) if (p?.id) bucket.pointsById.set(p.id, p);
+    for (const p of mergedPins) if (p?.id) bucket.pinsById.set(p.id, p);
+
+    mergedPoints = [...bucket.pointsById.values()]
+      .filter((p) => {
+        if (dateParam === 'all') return true;
+        const d = new Date(p.timestamp);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return key === dateParam;
+      })
+      .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    mergedPins = [...bucket.pinsById.values()].sort(
+      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+    );
+  }
+
+  state.selectedUserTimeline = {
+    ...data,
+    points: mergedPoints,
+    pins: mergedPins,
+  };
+
+  const uid = state.selectedUserId;
+  const userName = data.user?.name || state.ephemeralUsersMap.get(uid)?.name || uid;
+  const userRunning =
+    data.persistent === false && state.ephemeralTrackOverrides.has(uid)
+      ? state.ephemeralTrackOverrides.get(uid)
+      : data.user
+        ? data.user.trackingActive !== false
+        : state.ephemeralUsersMap.get(uid)?.trackingActive !== false;
   el('adminActiveUserLabel').textContent = userName;
   el('adminTimelineTitle').textContent = `${userName}'s Timeline`;
-  el('adminTimelineMeta').textContent = `${data.points.length} fixes • ${data.date}`;
+  el('adminTimelineMeta').textContent = `${mergedPoints.length} fixes • ${data.date}`;
   const headerToggleBtn = el('btnAdminToggleSelectedTrack');
   if (headerToggleBtn) {
     headerToggleBtn.classList.remove('hidden', 'mini-btn-stop', 'mini-btn-start');
@@ -435,13 +520,13 @@ async function loadSelectedUserTimeline(shouldFit = false) {
     headerToggleBtn.textContent = userRunning ? '⏹ Stop Tracking' : '▶ Start Tracking';
     headerToggleBtn.title = userRunning ? `Stop tracking for ${userName}` : `Start tracking for ${userName}`;
   }
-  if (el('adminStatPoints')) el('adminStatPoints').textContent = String((data.points || []).length);
-  if (el('adminStatPins')) el('adminStatPins').textContent = String((data.pins || []).length);
+  if (el('adminStatPoints')) el('adminStatPoints').textContent = String(mergedPoints.length);
+  if (el('adminStatPins')) el('adminStatPins').textContent = String(mergedPins.length);
   if (el('adminStatDistance')) el('adminStatDistance').textContent = formatDistance(data.summary?.totalDistanceMeters || 0);
 
-  renderSelectedUserPins(data.pins || []);
-  renderSelectedUserTimelineFeed(data.points || []);
-  renderSelectedUserMapPath(data.points || [], data.pins || [], shouldFit);
+  renderSelectedUserPins(mergedPins);
+  renderSelectedUserTimelineFeed(mergedPoints);
+  renderSelectedUserMapPath(mergedPoints, mergedPins, shouldFit);
   if (state.fullViewMode === 'timeline') renderAdminFullViewContent();
 }
 
@@ -1019,10 +1104,18 @@ function bindEvents() {
 
   el('btnAdminExportMenu')?.addEventListener('click', openAdminExportModal);
   el('btnTimelineExportPanel')?.addEventListener('click', openAdminExportModal);
+  el('btnDismissCloudNotice')?.addEventListener('click', () => {
+    state.cloudNoticeDismissed = true;
+    el('adminCloudNotice')?.classList.add('hidden');
+  });
   el('btnAdminToggleSelectedTrack')?.addEventListener('click', () => {
-    const u = state.selectedUserTimeline?.user;
+    const u = state.selectedUserTimeline?.user || state.ephemeralUsersMap.get(state.selectedUserId);
     if (!u?.id) return;
-    toggleAdminUserTracking(u.id, u.name, !(u.trackingActive !== false));
+    const currentlyRunning =
+      state.persistent === false && state.ephemeralTrackOverrides.has(u.id)
+        ? state.ephemeralTrackOverrides.get(u.id)
+        : u.trackingActive !== false;
+    toggleAdminUserTracking(u.id, u.name, !currentlyRunning);
   });
   el('btnCloseAdminExportModal')?.addEventListener('click', () => {
     el('adminExportModal')?.classList.add('hidden');

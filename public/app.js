@@ -777,6 +777,9 @@ function shouldAdoptLiveFix(candidate) {
   const newAcc = candidate.accuracy;
   const curTs = Date.parse(state.livePosition.timestamp || 0);
   const newTs = Date.parse(candidate.timestamp || 0);
+  if (Number.isFinite(curTs) && Number.isFinite(newTs) && newTs < curTs - 1000) {
+    return false;
+  }
   const ageDiffMs = newTs - curTs;
 
   // If current fix is very recent (<15s) and strictly more accurate, keep it over a coarser reading
@@ -913,29 +916,170 @@ function startSilentBrowserGps() {
 
 // ---------------- Timeline & Pins Rendering ----------------
 
+function getUserCacheJson(prefix, uid, fallback = []) {
+  if (!uid) return fallback;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(`${prefix}_${uid}`) || 'null');
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function setUserCacheJson(prefix, uid, val) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(`${prefix}_${uid}`, JSON.stringify(val));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function markUserDeletedId(uid, kind, id) {
+  if (!uid || !id) return;
+  const key = kind === 'pins' ? 'geotimeline_deleted_pins' : 'geotimeline_deleted_points';
+  const list = getUserCacheJson(key, uid, []);
+  if (!list.includes(id)) {
+    list.push(id);
+    setUserCacheJson(key, uid, list.slice(-500));
+  }
+}
+
+function haversineMetersClient(a, b) {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+function calcTotalDistanceMeters(chronoPoints) {
+  let total = 0;
+  for (let i = 1; i < chronoPoints.length; i++) {
+    const d = haversineMetersClient(chronoPoints[i - 1], chronoPoints[i]);
+    if (d >= 1.5 && d <= 200000) total += d;
+  }
+  return total;
+}
+
+function getLocalDateStr(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function syncMissingToEphemeralContainer(uid, serverPts, serverPins, mergedPts, mergedPins) {
+  const now = Date.now();
+  if (state._lastContainerHealAt && now - state._lastContainerHealAt < 4000) return;
+  const srvPtIds = new Set(serverPts.map((p) => p.id));
+  const srvPinIds = new Set(serverPins.map((p) => p.id));
+  const missingPts = mergedPts.filter((p) => !srvPtIds.has(p.id)).slice(0, 120);
+  const missingPins = mergedPins.filter((p) => !srvPinIds.has(p.id));
+  if (missingPts.length === 0 && missingPins.length === 0) return;
+  state._lastContainerHealAt = now;
+  try {
+    if (missingPts.length > 0) {
+      await fetch('/api/points/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ points: missingPts }),
+      });
+    }
+    for (const pin of missingPins) {
+      await fetch('/api/pins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...pin, userId: uid, userName: state.profile?.name || pin.userName || '' }),
+      });
+    }
+  } catch {
+    // Best-effort container catch-up
+  }
+}
+
 async function loadTimeline(silent = false) {
   const dateParam = state.activeDate || 'all';
-  const userQuery = state.profile?.id ? `&userId=${encodeURIComponent(state.profile.id)}` : '';
+  const uid = state.profile?.id || '';
+  const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
   const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}`);
   const data = await resp.json();
 
-  if (state.profile?.id && data.userExists === false) {
+  if (uid && data.userExists === false) {
     if (data.deleted === true || data.persistent === true) {
       handleDeletedUserRedirect();
       return;
     }
     await rehydrateUserToContainer();
-    return;
   }
 
-  const nextPoints = data.points || [];
-  const nextPins = data.pins || [];
-  if (state.profile?.id && nextPoints.length > 0) {
-    try {
-      localStorage.setItem(`geotimeline_cache_points_${state.profile.id}`, JSON.stringify(nextPoints.slice(0, 200)));
-    } catch {
-      // Ignore quota errors
+  let nextPoints = data.points || [];
+  let nextPins = data.pins || [];
+  let nextSummary = data.summary || null;
+
+  if (uid && data.persistent === false) {
+    const delPts = new Set(getUserCacheJson('geotimeline_deleted_points', uid, []));
+    const delPins = new Set(getUserCacheJson('geotimeline_deleted_pins', uid, []));
+    const clearedBefore = Number(localStorage.getItem(`geotimeline_cleared_before_${uid}`) || 0);
+
+    const isPointKept = (p) => {
+      if (!p || !p.id || delPts.has(p.id)) return false;
+      if (clearedBefore && Date.parse(p.timestamp) <= clearedBefore) return false;
+      if (dateParam !== 'all' && getLocalDateStr(p.timestamp) !== dateParam) return false;
+      return true;
+    };
+    const isPinKept = (p) => p && p.id && !delPins.has(p.id);
+
+    const serverPtsFiltered = nextPoints.filter(isPointKept);
+    const serverPinsFiltered = nextPins.filter(isPinKept);
+    const cachedAllPts = getUserCacheJson('geotimeline_cache_points', uid, []);
+    const cachedAllPins = getUserCacheJson('geotimeline_cache_pins', uid, []);
+
+    const ptById = new Map();
+    for (const p of cachedAllPts) if (isPointKept(p)) ptById.set(p.id, p);
+    for (const p of serverPtsFiltered) ptById.set(p.id, p);
+    nextPoints = [...ptById.values()].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+
+    const pinById = new Map();
+    for (const p of cachedAllPins) if (isPinKept(p)) pinById.set(p.id, p);
+    for (const p of serverPinsFiltered) pinById.set(p.id, p);
+    nextPins = [...pinById.values()].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+
+    // Persist union of all known non-deleted cached points across dates
+    const allCacheMap = new Map();
+    for (const p of cachedAllPts) {
+      if (p?.id && !delPts.has(p.id) && (!clearedBefore || Date.parse(p.timestamp) > clearedBefore)) {
+        allCacheMap.set(p.id, p);
+      }
     }
+    for (const p of serverPtsFiltered) allCacheMap.set(p.id, p);
+    setUserCacheJson(
+      'geotimeline_cache_points',
+      uid,
+      [...allCacheMap.values()]
+        .sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))
+        .slice(0, 350)
+    );
+    setUserCacheJson('geotimeline_cache_pins', uid, nextPins);
+
+    if (nextPoints.length > serverPtsFiltered.length || nextPins.length > serverPinsFiltered.length) {
+      syncMissingToEphemeralContainer(uid, serverPtsFiltered, serverPinsFiltered, nextPoints, nextPins);
+      const chronoMerged = [...nextPoints].sort(
+        (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+      );
+      nextSummary = {
+        ...(nextSummary || {}),
+        totalDistanceMeters: Math.max(
+          nextSummary?.totalDistanceMeters || 0,
+          calcTotalDistanceMeters(chronoMerged)
+        ),
+        latestPoint: nextPoints[0] || nextSummary?.latestPoint || null,
+      };
+    }
+  } else if (uid) {
+    if (nextPoints.length > 0) setUserCacheJson('geotimeline_cache_points', uid, nextPoints.slice(0, 250));
+    setUserCacheJson('geotimeline_cache_pins', uid, nextPins);
   }
 
   const prevCount = state.points.length;
@@ -959,10 +1103,13 @@ async function loadTimeline(silent = false) {
     (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
   );
   state.pins = nextPins;
-  state.summary = data.summary || null;
+  state.summary = nextSummary;
 
-  if (!state.livePosition && state.summary?.latestPoint) {
-    await updateLiveHud(state.summary.latestPoint, 'Live Auto-Track');
+  if (state.summary?.latestPoint) {
+    await updateLiveHud(
+      state.summary.latestPoint,
+      state.browserGpsActive ? 'Live GPS' : 'Live Auto-Track'
+    );
   }
 
   renderSummary();
@@ -985,8 +1132,14 @@ async function deletePin(pinId) {
     `Remove pinned location "${pin?.name || 'Pin'}"?`
   );
   if (!confirmed) return;
+  const uid = state.profile?.id || '';
+  markUserDeletedId(uid, 'pins', pinId);
+  if (uid) {
+    const cachedPins = getUserCacheJson('geotimeline_cache_pins', uid, []).filter((p) => p.id !== pinId);
+    setUserCacheJson('geotimeline_cache_pins', uid, cachedPins);
+  }
   const resp = await fetch(`/api/pins/${encodeURIComponent(pinId)}`, { method: 'DELETE' });
-  if (resp.ok) {
+  if (resp.ok || resp.status === 404) {
     if (state.selectedPinId === pinId) clearAllSelections();
     await loadTimeline(false);
     showToast('Pinned location removed');
@@ -998,8 +1151,14 @@ async function deleteTimelinePoint(pointId) {
   const coordText = pt ? `${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}` : 'this coordinate';
   const confirmed = await showConfirmPop(`Remove ${coordText} from Coordinate Timeline?`);
   if (!confirmed) return;
+  const uid = state.profile?.id || '';
+  markUserDeletedId(uid, 'points', pointId);
+  if (uid) {
+    const cachedPts = getUserCacheJson('geotimeline_cache_points', uid, []).filter((p) => p.id !== pointId);
+    setUserCacheJson('geotimeline_cache_points', uid, cachedPts);
+  }
   const resp = await fetch(`/api/points/${encodeURIComponent(pointId)}`, { method: 'DELETE' });
-  if (resp.ok) {
+  if (resp.ok || resp.status === 404) {
     if (state.selectedPointId === pointId) clearAllSelections();
     await loadTimeline(false);
     showToast('Coordinate removed from timeline');
@@ -1010,7 +1169,23 @@ async function clearTimelineDay() {
   const label = state.activeDate === 'all' ? 'ALL recorded timeline points' : `all timeline points for ${state.activeDate}`;
   const confirmed = await showConfirmPop(`Delete ${label}? (Your Pinned Locations will be kept.)`);
   if (!confirmed) return;
-  const userQuery = state.profile?.id ? `&userId=${encodeURIComponent(state.profile.id)}` : '';
+  const uid = state.profile?.id || '';
+  if (uid) {
+    const cachedPts = getUserCacheJson('geotimeline_cache_points', uid, []);
+    const remaining = state.activeDate === 'all'
+      ? []
+      : cachedPts.filter((p) => getLocalDateStr(p.timestamp) !== state.activeDate);
+    setUserCacheJson('geotimeline_cache_points', uid, remaining);
+    if (state.activeDate === 'all') {
+      try {
+        localStorage.setItem(`geotimeline_cleared_before_${uid}`, String(Date.now()));
+      } catch {
+        // Ignore storage error
+      }
+    }
+    for (const p of state.points) markUserDeletedId(uid, 'points', p.id);
+  }
+  const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
   const query = `${state.activeDate === 'all' ? 'all=true' : `date=${encodeURIComponent(state.activeDate)}`}${userQuery}`;
   const resp = await fetch(`/api/points?${query}`, { method: 'DELETE' });
   if (resp.ok) {
@@ -1425,6 +1600,11 @@ async function savePinModal() {
   if (!resp.ok) {
     showToast(data.error || 'Could not save pin');
     return;
+  }
+  if (state.profile?.id && data.pin) {
+    const uid = state.profile.id;
+    const cachedPins = getUserCacheJson('geotimeline_cache_pins', uid, []);
+    setUserCacheJson('geotimeline_cache_pins', uid, [data.pin, ...cachedPins.filter((p) => p.id !== data.pin.id)]);
   }
   el('pinLocationModal').classList.add('hidden');
   await loadTimeline(false);
@@ -1899,9 +2079,13 @@ async function syncTrackingStateFromServer() {
   if (!userId) return;
   const key = getTrackingStorageKey(userId);
   let active = true;
+  let hasLocalChoice = false;
   try {
     const stored = localStorage.getItem(key);
-    if (stored === 'false') active = false;
+    if (stored === 'false' || stored === 'true') {
+      active = stored === 'true';
+      hasLocalChoice = true;
+    }
   } catch {
     // Ignore storage error
   }
@@ -1909,8 +2093,10 @@ async function syncTrackingStateFromServer() {
     const resp = await fetch(`/api/tracking?userId=${encodeURIComponent(userId)}`);
     if (resp.ok) {
       const data = await resp.json();
-      if (typeof data.active === 'boolean') active = data.active;
-      localStorage.setItem(key, String(active));
+      if (typeof data.active === 'boolean' && (data.persistent !== false || !hasLocalChoice)) {
+        active = data.active;
+        localStorage.setItem(key, String(active));
+      }
     }
   } catch {
     // Keep cached state offline
@@ -2046,6 +2232,16 @@ async function rehydrateUserToContainer() {
         body: JSON.stringify({ points: cachedPts }),
       });
     }
+    const cachedPins = JSON.parse(localStorage.getItem(`geotimeline_cache_pins_${state.profile.id}`) || '[]');
+    if (Array.isArray(cachedPins)) {
+      for (const pin of cachedPins) {
+        await fetch('/api/pins', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...pin, userId: state.profile.id, userName: state.profile.name }),
+        });
+      }
+    }
   } catch {
     // Ignore transient rehydration error
   } finally {
@@ -2073,6 +2269,10 @@ function handleDeletedUserRedirect() {
     sessionStorage.removeItem(PROFILE_STORAGE_KEY);
     if (deletedId) {
       localStorage.removeItem(`geotimeline_cache_points_${deletedId}`);
+      localStorage.removeItem(`geotimeline_cache_pins_${deletedId}`);
+      localStorage.removeItem(`geotimeline_deleted_points_${deletedId}`);
+      localStorage.removeItem(`geotimeline_deleted_pins_${deletedId}`);
+      localStorage.removeItem(`geotimeline_cleared_before_${deletedId}`);
       const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
       delete map[deletedId];
       localStorage.setItem(KNOWN_PROFILES_KEY, JSON.stringify(map));

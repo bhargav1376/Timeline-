@@ -74,6 +74,10 @@
               <button type="button" class="mini-btn" id="btnAdminExpandUsers" title="View all users in full screen">⛶ Full</button>
             </div>
           </div>
+          <div class="admin-cloud-notice hidden" id="adminCloudNotice">
+            <span>Ephemeral Vercel mode: add <code>DATABASE_URL</code> (Supabase Postgres) or Upstash Redis in Vercel Env Vars for multi-device sync.</span>
+            <button type="button" class="toast-close" id="btnDismissCloudNotice" aria-label="Dismiss notice">×</button>
+          </div>
           <div class="admin-users-list" id="adminUsersList">
             <div class="empty-mini">Loading users…</div>
           </div>

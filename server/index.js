@@ -172,7 +172,9 @@ function createAppHandler(options = {}) {
   const googleMapsApiKey = options.googleMapsApiKey ?? (process.env.GOOGLE_MAPS_API_KEY || '');
   const writeOutputFiles = options.writeOutputFiles ?? !isVercel;
   const disableExternalEnrich = options.disableExternalEnrich ?? false;
-  const storage = new TimelineStorage(dataFile);
+  const storage = new TimelineStorage(dataFile, {
+    enableCloud: !options.dataFile && options.disableCloud !== true,
+  });
 
   function getAdminCredentials() {
     const fileEnv =
@@ -516,7 +518,11 @@ function createAppHandler(options = {}) {
 
         if (req.method === 'GET' && pathname === '/api/tracking') {
           const userId = reqUrl.searchParams.get('userId') || '';
-          sendJson(res, 200, { userId, active: storage.isUserTrackingActive(userId) });
+          await sendApi(200, {
+            userId,
+            active: storage.isUserTrackingActive(userId),
+            persistent: storage.isPersistentMode(),
+          });
           return;
         }
 
@@ -625,11 +631,15 @@ function createAppHandler(options = {}) {
 
         if (req.method === 'GET' && pathname === '/api/admin/users') {
           if (!verifyAdminRequest(req)) {
-            sendJson(res, 401, { error: 'Admin authentication required.' });
+            await sendApi(401, { error: 'Admin authentication required.' });
             return;
           }
           const users = buildAdminUsersList();
-          sendJson(res, 200, { users });
+          await sendApi(200, {
+            users,
+            persistent: storage.isPersistentMode(),
+            cloudStoreConfigured: storage.hasCloudStore(),
+          });
           return;
         }
 
@@ -670,10 +680,13 @@ function createAppHandler(options = {}) {
           const users = buildAdminUsersList();
           const userMeta = users.find((u) => u.id === userId) || null;
 
-          sendJson(res, 200, {
+          await sendApi(200, {
             user: userMeta,
             date: activeDate,
             days,
+            persistent: storage.isPersistentMode(),
+            cloudStoreConfigured: storage.hasCloudStore(),
+            deleted: storage.isUserDeleted(userId),
             points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
             pins: userPins,
             ...timeline,
@@ -749,6 +762,7 @@ function createAppHandler(options = {}) {
             pinAddress = addressCache.get(addrKey) || (await resolveAddress(lat, lng)) || '';
           }
           const pin = storage.addPin({
+            id: typeof body.id === 'string' ? body.id : undefined,
             name,
             lat,
             lng,
@@ -922,16 +936,23 @@ function createAppHandler(options = {}) {
                 const addr = await resolveAddress(p.lat, p.lng);
                 if (addr) {
                   p.address = addr;
+                  storage.markPointUpdated(p);
                   mutated = true;
                 }
               }
             }
             if ((!p.altitude || Number(p.altitude) <= 0) && elevationCache.has(elevKey)) {
               p.altitude = elevationCache.get(elevKey);
+              storage.markPointUpdated(p);
               mutated = true;
             }
           }
-          if (mutated) storage.persistNow();
+          if (mutated) {
+            storage.persistNow();
+            if (storage.cloudDirty && storage.hasCloudStore()) {
+              await storage.flushToCloud();
+            }
+          }
 
           const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
           let pins = storage.getPins();
@@ -945,6 +966,7 @@ function createAppHandler(options = {}) {
               const resolved = addressCache.get(addrKey) || (await resolveAddress(pin.lat, pin.lng));
               if (resolved) {
                 pin.address = resolved;
+                storage.markPinUpdated(pin);
                 pinMutated = true;
               }
             }
@@ -1138,8 +1160,17 @@ if (require.main === module) {
   const { server, storage, port, enrichPoint } = createServer();
   let trackerChild = null;
 
-  server.listen(port, () => {
+  server.listen(port, async () => {
     console.log(`GeoTimeline server running at http://localhost:${port}`);
+    if (storage.hasCloudStore()) {
+      try {
+        const localBefore = JSON.parse(JSON.stringify(storage.data));
+        await storage.seedCloudIfEmpty(localBefore);
+        console.log('Cloud database synced and tables ready.');
+      } catch (err) {
+        console.error('[Cloud DB startup sync]', err.message);
+      }
+    }
     if (process.env.DISABLE_AUTO_TRACKER !== 'true' && process.platform === 'win32') {
       trackerChild = startWindowsLocationTracker({ storage, enrichPoint, standalone: false });
     }

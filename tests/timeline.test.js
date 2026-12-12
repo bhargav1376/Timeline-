@@ -200,11 +200,20 @@ describe('API integration', () => {
     const pinResp = await fetch(`${baseUrl}/api/pins`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: 'My Home', lat: 17.4259, lng: 78.3263, category: 'home' }),
+      body: JSON.stringify({ id: 'pin_fixed_sync_1', name: 'My Home', lat: 17.4259, lng: 78.3263, category: 'home' }),
     });
     assert.equal(pinResp.status, 201);
     const createdPin = (await pinResp.json()).pin;
     assert.equal(createdPin.name, 'My Home');
+    assert.equal(createdPin.id, 'pin_fixed_sync_1');
+
+    // Duplicate re-sync of same pin ID does not create a second entry
+    const dupPinResp = await fetch(`${baseUrl}/api/pins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'pin_fixed_sync_1', name: 'My Home', lat: 17.4259, lng: 78.3263, category: 'home' }),
+    });
+    assert.equal(dupPinResp.status, 201);
 
     const listPinsResp = await fetch(`${baseUrl}/api/pins`);
     assert.equal(listPinsResp.status, 200);

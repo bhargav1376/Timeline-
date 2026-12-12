@@ -97,6 +97,9 @@ function hasPositionChanged(prev, next, minMoveMeters = MIN_MOVE_METERS) {
 async function syncToTimelineServer(point, storageInstance = null) {
   if (storageInstance) {
     storageInstance.addPoint(point);
+    if (typeof storageInstance.hasCloudStore === 'function' && storageInstance.hasCloudStore()) {
+      await storageInstance.flushToCloud();
+    }
     return true;
   }
   try {

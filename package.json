@@ -10,6 +10,15 @@
     "tracker": "node server/liveTracker.js",
     "test": "node --test tests/timeline.test.js"
   },
-  "keywords": ["timeline", "geolocation", "gps", "maps", "coordinates"],
-  "license": "MIT"
+  "keywords": [
+    "timeline",
+    "geolocation",
+    "gps",
+    "maps",
+    "coordinates"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }
