@@ -1,0 +1,657 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { URL } = require('node:url');
+
+const { TimelineStorage } = require('./storage');
+const {
+  startWindowsLocationTracker,
+  ensureOutputFiles,
+  writeLatestJson,
+  appendLogFiles,
+  LATEST_FILE,
+} = require('./liveTracker');
+const {
+  validatePoint,
+  toDateKey,
+  segmentTimeline,
+  buildDayIndex,
+  toGeoJSON,
+  toGPX,
+} = require('./timelineEngine');
+
+function loadEnvFile(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIdx = line.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!(key in process.env)) {
+      process.env[key] = val;
+    }
+  }
+}
+
+loadEnvFile(path.join(__dirname, '..', '.env'));
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+};
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(body);
+}
+
+function readJsonBody(req, maxBytes = 2 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('PAYLOAD_TOO_LARGE'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+      } catch {
+        reject(new Error('INVALID_JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function buildDemoPoints(baseLat = 28.6139, baseLng = 77.209, targetDate = null) {
+  const dateStr = targetDate || toDateKey(new Date().toISOString());
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const startBase = new Date(y, m - 1, d, 9, 0, 0);
+
+  const atMinutes = (mins) => new Date(startBase.getTime() + mins * 60000).toISOString();
+
+  const rawWaypoints = [
+    // Morning stay at Home
+    { dLat: 0, dLng: 0, mins: 0, acc: 8, label: 'Home Base', cat: 'home' },
+    { dLat: 0.00004, dLng: 0.00003, mins: 12, acc: 7, label: '', cat: '' },
+    { dLat: -0.00002, dLng: 0.00005, mins: 25, acc: 9, label: '', cat: '' },
+    // Walk to Cafe
+    { dLat: 0.0012, dLng: 0.0014, mins: 30, acc: 10, label: '', cat: '' },
+    { dLat: 0.0026, dLng: 0.0029, mins: 35, acc: 11, label: '', cat: '' },
+    { dLat: 0.0041, dLng: 0.0044, mins: 41, acc: 9, label: '', cat: '' },
+    // Coffee Stop
+    { dLat: 0.0042, dLng: 0.0045, mins: 44, acc: 6, label: 'Morning Coffee Spot', cat: 'cafe' },
+    { dLat: 0.00423, dLng: 0.00452, mins: 65, acc: 6, label: '', cat: '' },
+    // Commute to Office / Studio
+    { dLat: 0.0085, dLng: 0.0098, mins: 71, acc: 14, label: '', cat: '' },
+    { dLat: 0.0145, dLng: 0.0162, mins: 77, acc: 12, label: '', cat: '' },
+    { dLat: 0.0195, dLng: 0.0214, mins: 83, acc: 11, label: '', cat: '' },
+    // Stay at Work / Studio
+    { dLat: 0.0196, dLng: 0.0215, mins: 86, acc: 5, label: 'Work Studio', cat: 'work' },
+    { dLat: 0.01962, dLng: 0.02151, mins: 210, acc: 6, label: '', cat: '' },
+    // Evening Park Walk
+    { dLat: 0.0142, dLng: 0.0128, mins: 222, acc: 10, label: '', cat: '' },
+    { dLat: 0.0112, dLng: 0.0068, mins: 230, acc: 8, label: 'City Park', cat: 'park' },
+    { dLat: 0.01124, dLng: 0.00683, mins: 255, acc: 7, label: '', cat: '' },
+    // Return Home
+    { dLat: 0.0052, dLng: 0.0031, mins: 263, acc: 11, label: '', cat: '' },
+    { dLat: 0.00002, dLng: -0.00001, mins: 272, acc: 7, label: 'Home Base', cat: 'home' },
+    { dLat: 0, dLng: 0, mins: 290, acc: 6, label: '', cat: '' },
+  ];
+
+  return rawWaypoints.map((w) => {
+    const validated = validatePoint({
+      lat: baseLat + w.dLat,
+      lng: baseLng + w.dLng,
+      accuracy: w.acc,
+      timestamp: atMinutes(w.mins),
+      source: 'simulated',
+      label: w.label,
+      category: w.cat,
+    });
+    return validated.point;
+  });
+}
+
+function createServer(options = {}) {
+  const port = options.port ?? Number(process.env.PORT || 3005);
+  const publicDir = options.publicDir || path.join(__dirname, '..', 'public');
+  const dataFile = options.dataFile || process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'timeline.json');
+  const googleMapsApiKey = options.googleMapsApiKey ?? (process.env.GOOGLE_MAPS_API_KEY || '');
+  const writeOutputFiles = options.writeOutputFiles ?? true;
+  const disableExternalEnrich = options.disableExternalEnrich ?? false;
+  const storage = new TimelineStorage(dataFile);
+  const elevationCache = new Map();
+  const addressCache = new Map();
+
+  for (const p of storage.getPoints()) {
+    if (p.address) {
+      addressCache.set(`${Number(p.lat).toFixed(4)},${Number(p.lng).toFixed(4)}`, p.address);
+    }
+    if (p.altitude && Number(p.altitude) > 0) {
+      elevationCache.set(`${Number(p.lat).toFixed(3)},${Number(p.lng).toFixed(3)}`, Number(p.altitude));
+    }
+  }
+
+  async function resolveElevation(lat, lng) {
+    const cacheKey = `${Number(lat).toFixed(3)},${Number(lng).toFixed(3)}`;
+    if (elevationCache.has(cacheKey)) return elevationCache.get(cacheKey);
+    if (disableExternalEnrich) return null;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const resp = await fetch(
+        `https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      const data = await resp.json();
+      const elev =
+        Array.isArray(data.elevation) && Number.isFinite(Number(data.elevation[0]))
+          ? Number(Number(data.elevation[0]).toFixed(1))
+          : null;
+      if (elev !== null) elevationCache.set(cacheKey, elev);
+      return elev;
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveAddress(lat, lng) {
+    const cacheKey = `${Number(lat).toFixed(4)},${Number(lng).toFixed(4)}`;
+    if (addressCache.has(cacheKey)) return addressCache.get(cacheKey);
+    if (disableExternalEnrich) return '';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const resp = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
+        {
+          headers: { 'User-Agent': 'GeoTimeline/1.0' },
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (!resp.ok) return '';
+      const data = await resp.json();
+      const shortName =
+        data.name ||
+        [data.address?.road, data.address?.suburb || data.address?.city]
+          .filter(Boolean)
+          .join(', ') ||
+        data.display_name?.split(',').slice(0, 2).join(',') ||
+        '';
+      if (shortName) addressCache.set(cacheKey, shortName);
+      return shortName;
+    } catch {
+      return '';
+    }
+  }
+
+  async function enrichPoint(point) {
+    if (!point) return point;
+    if (!point.address) {
+      const addr = await resolveAddress(point.lat, point.lng);
+      if (addr) point.address = addr;
+    } else {
+      addressCache.set(`${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}`, point.address);
+    }
+    if (!point.altitude || Number(point.altitude) <= 0) {
+      const elev = await resolveElevation(point.lat, point.lng);
+      if (elev !== null) point.altitude = elev;
+    }
+    return point;
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = reqUrl.pathname;
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      res.end();
+      return;
+    }
+
+    // API Routes
+    if (pathname.startsWith('/api/')) {
+      try {
+        if (req.method === 'GET' && pathname === '/api/health') {
+          sendJson(res, 200, {
+            ok: true,
+            pointCount: storage.getPoints().length,
+            googleMapsConfigured: Boolean(googleMapsApiKey),
+            timestamp: new Date().toISOString(),
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/latest') {
+          let latest = null;
+          if (writeOutputFiles && fs.existsSync(LATEST_FILE)) {
+            try {
+              latest = JSON.parse(fs.readFileSync(LATEST_FILE, 'utf8'));
+            } catch {
+              latest = null;
+            }
+          }
+          if (!latest) {
+            const pts = storage.getPoints();
+            if (pts.length > 0) {
+              latest = [...pts].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
+            }
+          }
+          sendJson(res, 200, { latest });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/config') {
+          sendJson(res, 200, {
+            googleMapsApiKey,
+            useGoogleJsSdk: process.env.USE_GOOGLE_JS_SDK === 'true',
+            mapProvider: process.env.USE_GOOGLE_JS_SDK === 'true' && googleMapsApiKey ? 'google' : 'leaflet',
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/geocode') {
+          const lat = Number(reqUrl.searchParams.get('lat'));
+          const lng = Number(reqUrl.searchParams.get('lng'));
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
+            return;
+          }
+          if (!googleMapsApiKey) {
+            sendJson(res, 200, { address: '', provider: 'none' });
+            return;
+          }
+          try {
+            const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${encodeURIComponent(googleMapsApiKey)}`;
+            const geoResp = await fetch(url);
+            const geoData = await geoResp.json();
+            if (geoData.status === 'OK' && Array.isArray(geoData.results) && geoData.results.length > 0) {
+              const top = geoData.results[0];
+              const streetComp = top.address_components?.find((c) =>
+                c.types.includes('point_of_interest') || c.types.includes('establishment') || c.types.includes('route')
+              );
+              const areaComp = top.address_components?.find((c) =>
+                c.types.includes('sublocality') || c.types.includes('locality')
+              );
+              const shortName = [streetComp?.short_name, areaComp?.short_name].filter(Boolean).join(', ');
+              sendJson(res, 200, {
+                provider: 'google',
+                status: geoData.status,
+                address: top.formatted_address || shortName,
+                shortName: shortName || top.formatted_address || '',
+              });
+              return;
+            }
+            sendJson(res, 200, {
+              provider: 'google',
+              status: geoData.status || 'ZERO_RESULTS',
+              address: '',
+              errorMessage: geoData.error_message || '',
+            });
+          } catch {
+            sendJson(res, 200, { provider: 'google', status: 'FETCH_ERROR', address: '' });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/elevation') {
+          const lat = Number(reqUrl.searchParams.get('lat'));
+          const lng = Number(reqUrl.searchParams.get('lng'));
+          if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            sendJson(res, 400, { error: 'Valid lat and lng query parameters are required.' });
+            return;
+          }
+          const elev = await resolveElevation(lat, lng);
+          sendJson(res, 200, { elevation: elev });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/pins') {
+          const pins = [...storage.getPins()].sort(
+            (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+          );
+          sendJson(res, 200, { pins });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/pins') {
+          const body = await readJsonBody(req);
+          const lat = Number(body.lat);
+          const lng = Number(body.lng);
+          const name = typeof body.name === 'string' ? body.name.trim() : '';
+          if (!name) {
+            sendJson(res, 400, { error: 'Location name is required.' });
+            return;
+          }
+          if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+            sendJson(res, 400, { error: 'Valid lat and lng are required.' });
+            return;
+          }
+          const pin = storage.addPin({
+            name,
+            lat,
+            lng,
+            accuracy: Number.isFinite(Number(body.accuracy)) ? Number(body.accuracy) : null,
+            altitude: Number.isFinite(Number(body.altitude)) ? Number(body.altitude) : null,
+            address: typeof body.address === 'string' ? body.address : '',
+            category: typeof body.category === 'string' ? body.category : 'pin',
+            timestamp: body.timestamp || new Date().toISOString(),
+          });
+          if (writeOutputFiles) {
+            ensureOutputFiles();
+            const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
+            fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
+          }
+          sendJson(res, 201, { pin });
+          return;
+        }
+
+        if (req.method === 'DELETE' && pathname.startsWith('/api/pins/')) {
+          const id = decodeURIComponent(pathname.slice('/api/pins/'.length));
+          const deleted = storage.deletePin(id);
+          if (!deleted) {
+            sendJson(res, 404, { error: 'Pin not found.' });
+            return;
+          }
+          if (writeOutputFiles) {
+            ensureOutputFiles();
+            const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
+            fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
+          }
+          sendJson(res, 200, { deleted: id });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/points') {
+          const dateFilter = reqUrl.searchParams.get('date');
+          let points = storage.getPoints();
+          if (dateFilter && dateFilter !== 'all') {
+            points = points.filter((p) => toDateKey(p.timestamp) === dateFilter);
+          }
+          points = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+          sendJson(res, 200, { points });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/points') {
+          const body = await readJsonBody(req);
+          const { point, error } = validatePoint(body);
+          if (error) {
+            sendJson(res, 400, { error });
+            return;
+          }
+          await enrichPoint(point);
+          const saved = storage.addPoint(point);
+          if (writeOutputFiles) {
+            ensureOutputFiles();
+            const latestPayload = writeLatestJson(saved);
+            appendLogFiles(latestPayload);
+          }
+          sendJson(res, 201, { point: saved });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/points/batch') {
+          const body = await readJsonBody(req, 10 * 1024 * 1024);
+          const incoming = Array.isArray(body) ? body : body.points;
+          if (!Array.isArray(incoming) || incoming.length === 0) {
+            sendJson(res, 400, { error: 'Expected a non-empty array of points.' });
+            return;
+          }
+          const validPoints = [];
+          for (let i = 0; i < incoming.length; i++) {
+            const { point, error } = validatePoint(incoming[i]);
+            if (error) {
+              sendJson(res, 400, { error: `Point at index ${i}: ${error}` });
+              return;
+            }
+            validPoints.push(point);
+          }
+          const saved = storage.addPointsBatch(validPoints);
+          sendJson(res, 201, { count: saved.length, points: saved });
+          return;
+        }
+
+        if (req.method === 'DELETE' && pathname === '/api/points') {
+          const dateFilter = reqUrl.searchParams.get('date');
+          const clearAll = reqUrl.searchParams.get('all') === 'true';
+          if (clearAll || dateFilter === 'all') {
+            const removed = storage.clearPoints(null);
+            sendJson(res, 200, { removed });
+            return;
+          }
+          if (!dateFilter) {
+            sendJson(res, 400, { error: 'Specify ?date=YYYY-MM-DD or ?all=true.' });
+            return;
+          }
+          const removed = storage.clearPoints((p) => toDateKey(p.timestamp) === dateFilter);
+          sendJson(res, 200, { removed, date: dateFilter });
+          return;
+        }
+
+        if (req.method === 'DELETE' && pathname.startsWith('/api/points/')) {
+          const id = decodeURIComponent(pathname.slice('/api/points/'.length));
+          const deleted = storage.deletePoint(id);
+          if (!deleted) {
+            sendJson(res, 404, { error: 'Point not found.' });
+            return;
+          }
+          sendJson(res, 200, { deleted: id });
+          return;
+        }
+
+        if (req.method === 'PATCH' && pathname.startsWith('/api/places/')) {
+          const placeKey = decodeURIComponent(pathname.slice('/api/places/'.length));
+          if (!placeKey) {
+            sendJson(res, 400, { error: 'Place key is required.' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const updated = storage.updatePlace(placeKey, body);
+          sendJson(res, 200, { placeKey, place: updated });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/timeline') {
+          const allPoints = storage.getPoints();
+          const days = buildDayIndex(allPoints);
+          const requestedDate = reqUrl.searchParams.get('date');
+          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString()));
+
+          const filteredPoints =
+            activeDate === 'all'
+              ? allPoints
+              : allPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
+
+          let mutated = false;
+          let externalLookups = 0;
+          for (const p of filteredPoints) {
+            const addrKey = `${Number(p.lat).toFixed(4)},${Number(p.lng).toFixed(4)}`;
+            const elevKey = `${Number(p.lat).toFixed(3)},${Number(p.lng).toFixed(3)}`;
+            if (!p.address) {
+              if (addressCache.has(addrKey)) {
+                p.address = addressCache.get(addrKey);
+                mutated = true;
+              } else if (!disableExternalEnrich && externalLookups < 2) {
+                externalLookups++;
+                const addr = await resolveAddress(p.lat, p.lng);
+                if (addr) {
+                  p.address = addr;
+                  mutated = true;
+                }
+              }
+            }
+            if ((!p.altitude || Number(p.altitude) <= 0) && elevationCache.has(elevKey)) {
+              p.altitude = elevationCache.get(elevKey);
+              mutated = true;
+            }
+          }
+          if (mutated) storage.persistNow();
+
+          const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
+          const pins = [...storage.getPins()].sort(
+            (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+          );
+          sendJson(res, 200, {
+            date: activeDate,
+            days,
+            points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
+            pins,
+            ...timeline,
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/demo') {
+          const body = await readJsonBody(req);
+          const lat = Number.isFinite(Number(body.lat)) ? Number(body.lat) : 28.6139;
+          const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : 77.209;
+          const date = typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date)
+            ? body.date
+            : toDateKey(new Date().toISOString());
+          const demoPoints = buildDemoPoints(lat, lng, date);
+          const saved = storage.addPointsBatch(demoPoints);
+          sendJson(res, 201, { date, count: saved.length });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/export') {
+          const format = (reqUrl.searchParams.get('format') || 'json').toLowerCase();
+          const dateFilter = reqUrl.searchParams.get('date');
+          let points = storage.getPoints();
+          if (dateFilter && dateFilter !== 'all') {
+            points = points.filter((p) => toDateKey(p.timestamp) === dateFilter);
+          }
+          points = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+
+          if (format === 'geojson') {
+            const { segments } = segmentTimeline(points, storage.getPlaces());
+            const geojson = toGeoJSON(points, segments);
+            res.writeHead(200, {
+              'Content-Type': 'application/geo+json; charset=utf-8',
+              'Content-Disposition': `attachment; filename="timeline-${dateFilter || 'all'}.geojson"`,
+              'Access-Control-Allow-Origin': '*',
+            });
+            res.end(JSON.stringify(geojson, null, 2));
+            return;
+          }
+
+          if (format === 'gpx') {
+            const gpx = toGPX(points, `GeoTimeline ${dateFilter || 'All Days'}`);
+            res.writeHead(200, {
+              'Content-Type': 'application/gpx+xml; charset=utf-8',
+              'Content-Disposition': `attachment; filename="timeline-${dateFilter || 'all'}.gpx"`,
+              'Access-Control-Allow-Origin': '*',
+            });
+            res.end(gpx);
+            return;
+          }
+
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="timeline-${dateFilter || 'all'}.json"`,
+            'Access-Control-Allow-Origin': '*',
+          });
+          res.end(JSON.stringify({ exportedAt: new Date().toISOString(), points }, null, 2));
+          return;
+        }
+
+        sendJson(res, 404, { error: 'API route not found.' });
+      } catch (err) {
+        if (err.message === 'INVALID_JSON') {
+          sendJson(res, 400, { error: 'Malformed JSON body.' });
+          return;
+        }
+        if (err.message === 'PAYLOAD_TOO_LARGE') {
+          sendJson(res, 413, { error: 'Request payload too large.' });
+          return;
+        }
+        sendJson(res, 500, { error: 'Internal server error.' });
+      }
+      return;
+    }
+
+    // Static file serving from public/
+    const safeRel = path.normalize(pathname === '/' ? '/index.html' : pathname).replace(/^(\.\.[/\\])+/, '');
+    let filePath = path.join(publicDir, safeRel);
+    if (!filePath.startsWith(path.resolve(publicDir))) {
+      res.writeHead(403);
+      res.end('Forbidden');
+      return;
+    }
+
+    fs.stat(filePath, (err, stat) => {
+      if (err || !stat.isFile()) {
+        filePath = path.join(publicDir, 'index.html');
+      }
+      fs.readFile(filePath, (readErr, content) => {
+        if (readErr) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        res.end(content);
+      });
+    });
+  });
+
+  return { server, storage, port, enrichPoint };
+}
+
+if (require.main === module) {
+  const { server, storage, port, enrichPoint } = createServer();
+  let trackerChild = null;
+
+  server.listen(port, () => {
+    console.log(`GeoTimeline server running at http://localhost:${port}`);
+    if (process.env.DISABLE_AUTO_TRACKER !== 'true' && process.platform === 'win32') {
+      trackerChild = startWindowsLocationTracker({ storage, enrichPoint, standalone: false });
+    }
+  });
+
+  const shutdown = () => {
+    if (trackerChild) trackerChild.kill();
+    server.close(() => process.exit(0));
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}
+
+module.exports = { createServer, buildDemoPoints };

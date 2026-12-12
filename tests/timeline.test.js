@@ -1,0 +1,260 @@
+const { describe, it, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  haversineDistance,
+  formatDMS,
+  validatePoint,
+  segmentTimeline,
+  toGeoJSON,
+  toGPX,
+} = require('../server/timelineEngine');
+const { createServer } = require('../server/index');
+const { TimelineStorage } = require('../server/storage');
+const { parseWatcherLine, hasPositionChanged } = require('../server/liveTracker');
+
+describe('timelineEngine', () => {
+  it('computes accurate Haversine distance', () => {
+    const dist = haversineDistance(28.6139, 77.209, 28.6239, 77.209);
+    assert.ok(dist > 1100 && dist < 1120, `Expected ~1111m, got ${dist}`);
+  });
+
+  it('formats DMS coordinates properly', () => {
+    const dms = formatDMS(28.6139, 77.209);
+    assert.ok(dms.includes('28°36\''));
+    assert.ok(dms.includes('77°12\''));
+  });
+
+  it('validates lat/lng bounds strictly', () => {
+    assert.ok(validatePoint({ lat: 95, lng: 0 }).error);
+    assert.ok(validatePoint({ lat: 10, lng: -190 }).error);
+    const ok = validatePoint({ lat: 28.61391234, lng: 77.20901234, accuracy: 6.5 });
+    assert.equal(ok.error, undefined);
+    assert.equal(ok.point.lat, 28.6139123);
+    assert.equal(ok.point.lng, 77.2090123);
+  });
+
+  it('segments visits and connecting trips chronologically', () => {
+    const t0 = Date.parse('2026-12-11T09:00:00.000Z');
+    const points = [
+      { id: '1', lat: 28.6139, lng: 77.209, accuracy: 5, timestamp: new Date(t0).toISOString(), source: 'gps', label: 'Home', category: 'home', address: '' },
+      { id: '2', lat: 28.61392, lng: 77.20902, accuracy: 6, timestamp: new Date(t0 + 10 * 60000).toISOString(), source: 'gps', label: '', category: '', address: '' },
+      { id: '3', lat: 28.618, lng: 77.213, accuracy: 10, timestamp: new Date(t0 + 15 * 60000).toISOString(), source: 'gps', label: '', category: '', address: '' },
+      { id: '4', lat: 28.622, lng: 77.218, accuracy: 8, timestamp: new Date(t0 + 22 * 60000).toISOString(), source: 'gps', label: 'Office', category: 'work', address: '' },
+      { id: '5', lat: 28.62201, lng: 77.21801, accuracy: 7, timestamp: new Date(t0 + 40 * 60000).toISOString(), source: 'gps', label: '', category: '', address: '' },
+    ];
+
+    const result = segmentTimeline(points);
+    assert.equal(result.summary.visitCount, 2);
+    assert.equal(result.summary.tripCount, 1);
+    assert.ok(result.summary.totalDistanceMeters > 1000);
+    assert.equal(result.segments[0].type, 'visit');
+    assert.equal(result.segments[0].label, 'Home');
+    assert.equal(result.segments[1].type, 'trip');
+    assert.equal(result.segments[2].type, 'visit');
+    assert.equal(result.segments[2].label, 'Office');
+
+    const geojson = toGeoJSON(points, result.segments);
+    assert.equal(geojson.type, 'FeatureCollection');
+    assert.equal(geojson.features.length, 3);
+
+    const gpx = toGPX(points);
+    assert.ok(gpx.includes('<gpx'));
+    assert.ok(gpx.includes('lat="28.6139"'));
+  });
+});
+
+describe('API integration', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'geotimeline-test-'));
+  const dataFile = path.join(tmpDir, 'timeline.json');
+  const { server } = createServer({ port: 0, dataFile, googleMapsApiKey: '', writeOutputFiles: false, disableExternalEnrich: true });
+
+  let baseUrl = '';
+
+  after(() => {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('supports POST /api/points, GET /api/timeline, PATCH /api/places, demo, and export', async () => {
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+
+    // Health
+    const healthResp = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthResp.status, 200);
+    const health = await healthResp.json();
+    assert.equal(health.ok, true);
+
+    // Invalid point
+    const badResp = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 120, lng: 10 }),
+    });
+    assert.equal(badResp.status, 400);
+
+    // Valid point
+    const postResp = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: 28.6139,
+        lng: 77.209,
+        accuracy: 7,
+        label: 'My Exact Spot',
+        source: 'manual',
+        timestamp: '2026-12-11T10:00:00.000Z',
+      }),
+    });
+    assert.equal(postResp.status, 201);
+
+    // Demo route
+    const demoResp = await fetch(`${baseUrl}/api/demo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 28.6139, lng: 77.209, date: '2026-12-11' }),
+    });
+    assert.equal(demoResp.status, 201);
+
+    // Timeline fetch
+    const tlResp = await fetch(`${baseUrl}/api/timeline?date=2026-12-11`);
+    assert.equal(tlResp.status, 200);
+    const tl = await tlResp.json();
+    assert.ok(tl.segments.length >= 3);
+    assert.ok(tl.summary.totalDistanceMeters > 0);
+
+    // Rename place
+    const firstVisit = tl.segments.find((s) => s.type === 'visit');
+    const patchResp = await fetch(`${baseUrl}/api/places/${encodeURIComponent(firstVisit.placeKey)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ label: 'Updated HQ', category: 'work' }),
+    });
+    assert.equal(patchResp.status, 200);
+
+    const tlAfter = await (await fetch(`${baseUrl}/api/timeline?date=2026-12-11`)).json();
+    const renamedVisit = tlAfter.segments.find((s) => s.placeKey === firstVisit.placeKey);
+    assert.equal(renamedVisit.label, 'Updated HQ');
+
+    // Exports
+    const geoResp = await fetch(`${baseUrl}/api/export?format=geojson&date=2026-12-11`);
+    assert.equal(geoResp.status, 200);
+    const geo = await geoResp.json();
+    assert.equal(geo.type, 'FeatureCollection');
+
+    const gpxResp = await fetch(`${baseUrl}/api/export?format=gpx&date=2026-12-11`);
+    assert.equal(gpxResp.status, 200);
+    const gpxText = await gpxResp.text();
+    assert.ok(gpxText.includes('<gpx'));
+
+    // Config & geocode validation
+    const cfgResp = await fetch(`${baseUrl}/api/config`);
+    assert.equal(cfgResp.status, 200);
+    const cfg = await cfgResp.json();
+    assert.equal(cfg.mapProvider, 'leaflet');
+
+    const badGeoResp = await fetch(`${baseUrl}/api/geocode?lat=999&lng=10`);
+    assert.equal(badGeoResp.status, 400);
+
+    const noKeyGeoResp = await fetch(`${baseUrl}/api/geocode?lat=28.6139&lng=77.209`);
+    assert.equal(noKeyGeoResp.status, 200);
+    const noKeyGeo = await noKeyGeoResp.json();
+    assert.equal(noKeyGeo.provider, 'none');
+
+    // Latest point endpoint
+    const latestResp = await fetch(`${baseUrl}/api/latest`);
+    assert.equal(latestResp.status, 200);
+    const latestData = await latestResp.json();
+    assert.ok(latestData.latest);
+    assert.equal(typeof latestData.latest.lat, 'number');
+
+    // Elevation validation
+    const badElevResp = await fetch(`${baseUrl}/api/elevation?lat=999&lng=10`);
+    assert.equal(badElevResp.status, 400);
+
+    // Pins CRUD
+    const badPinResp = await fetch(`${baseUrl}/api/pins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '', lat: 17.42, lng: 78.32 }),
+    });
+    assert.equal(badPinResp.status, 400);
+
+    const pinResp = await fetch(`${baseUrl}/api/pins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'My Home', lat: 17.4259, lng: 78.3263, category: 'home' }),
+    });
+    assert.equal(pinResp.status, 201);
+    const createdPin = (await pinResp.json()).pin;
+    assert.equal(createdPin.name, 'My Home');
+
+    const listPinsResp = await fetch(`${baseUrl}/api/pins`);
+    assert.equal(listPinsResp.status, 200);
+    const pinsData = await listPinsResp.json();
+    assert.equal(pinsData.pins.length, 1);
+
+    const delPinResp = await fetch(`${baseUrl}/api/pins/${encodeURIComponent(createdPin.id)}`, {
+      method: 'DELETE',
+    });
+    assert.equal(delPinResp.status, 200);
+  });
+});
+
+describe('liveTracker', () => {
+  it('parses valid watcher JSON output and ignores permission errors', () => {
+    const valid = parseWatcherLine(
+      JSON.stringify({ lat: 17.4260712, lng: 78.3261022, accuracy: 110, timestamp: '2026-12-11T19:00:00Z' })
+    );
+    assert.ok(valid);
+    assert.equal(valid.lat, 17.4260712);
+    assert.equal(valid.lng, 78.3261022);
+    assert.equal(valid.accuracy, 110);
+
+    assert.equal(parseWatcherLine('{"error":"PERMISSION_DENIED"}'), null);
+    assert.equal(parseWatcherLine('not-json'), null);
+  });
+
+  it('detects even tiny changes in lat or lng when minMoveMeters is 0', () => {
+    const base = { lat: 17.4259287, lng: 78.3263684 };
+    assert.equal(hasPositionChanged(base, { lat: 17.4259287, lng: 78.3263684 }, 0), false);
+    assert.equal(hasPositionChanged(base, { lat: 17.4259288, lng: 78.3263684 }, 0), true);
+    assert.equal(hasPositionChanged(base, { lat: 17.4259287, lng: 78.3263685 }, 0), true);
+  });
+
+  it('deduplicates same-spot points within 8s and merges missing address/altitude', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dedup-test-'));
+    const file = path.join(dir, 'timeline.json');
+    const store = new TimelineStorage(file);
+    store.addPoint({
+      lat: 17.426054,
+      lng: 78.32642,
+      accuracy: 97,
+      altitude: 0,
+      address: '',
+      timestamp: '2026-12-12T06:09:37.000Z',
+    });
+    store.addPoint({
+      lat: 17.426054,
+      lng: 78.32642,
+      accuracy: 94,
+      altitude: 577,
+      address: 'Ward 105 Gachibowli',
+      timestamp: '2026-12-12T06:09:38.000Z',
+    });
+    assert.equal(store.getPoints().length, 1);
+    assert.equal(store.getPoints()[0].address, 'Ward 105 Gachibowli');
+    assert.equal(store.getPoints()[0].altitude, 577);
+    assert.equal(store.getPoints()[0].accuracy, 94);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});

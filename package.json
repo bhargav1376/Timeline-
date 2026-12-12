@@ -1,0 +1,14 @@
+{
+  "name": "location-timeline",
+  "version": "1.0.0",
+  "description": "Google Timeline-style exact user location tracker with live coordinates (lat, lng), route history, visit detection, and interactive map.",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "tracker": "node server/liveTracker.js",
+    "test": "node --test tests/timeline.test.js"
+  },
+  "keywords": ["timeline", "geolocation", "gps", "maps", "coordinates"],
+  "license": "MIT"
+}

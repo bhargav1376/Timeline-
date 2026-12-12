@@ -1,0 +1,228 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+class TimelineStorage {
+  constructor(filePath) {
+    this.filePath = filePath;
+    this.data = {
+      points: [],
+      places: {},
+      pins: [],
+    };
+    this._ensureLoaded();
+  }
+
+  _ensureLoaded() {
+    const dir = path.dirname(this.filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    if (!fs.existsSync(this.filePath)) {
+      this._persist();
+      return;
+    }
+    try {
+      const raw = fs.readFileSync(this.filePath, 'utf8');
+      const parsed = JSON.parse(raw);
+      this.data = {
+        points: Array.isArray(parsed.points) ? parsed.points : [],
+        places: parsed.places && typeof parsed.places === 'object' ? parsed.places : {},
+        pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+      };
+      this._deduplicatePoints();
+    } catch {
+      this.data = { points: [], places: {}, pins: [] };
+    }
+  }
+
+  _isSameSpot(a, b) {
+    return (
+      Math.abs(a.lat - b.lat) < 0.000001 &&
+      Math.abs(a.lng - b.lng) < 0.000001 &&
+      Math.abs(Date.parse(a.timestamp) - Date.parse(b.timestamp)) <= 8000
+    );
+  }
+
+  _mergeMetadata(target, source) {
+    let changed = false;
+    if (!target.address && source.address) {
+      target.address = source.address;
+      changed = true;
+    }
+    if ((!target.altitude || Number(target.altitude) <= 0) && source.altitude && Number(source.altitude) > 0) {
+      target.altitude = source.altitude;
+      changed = true;
+    }
+    if (
+      source.accuracy !== null &&
+      source.accuracy !== undefined &&
+      (target.accuracy === null || target.accuracy === undefined || source.accuracy < target.accuracy)
+    ) {
+      target.accuracy = source.accuracy;
+      changed = true;
+    }
+    return changed;
+  }
+
+  _deduplicatePoints() {
+    if (this.data.points.length < 2) return;
+    const deduped = [];
+    let removed = false;
+    for (const pt of this.data.points) {
+      const match = deduped.slice(-5).find((existing) => this._isSameSpot(existing, pt));
+      if (match) {
+        this._mergeMetadata(match, pt);
+        removed = true;
+      } else {
+        deduped.push(pt);
+      }
+    }
+    if (removed) {
+      this.data.points = deduped;
+      this._persist();
+    }
+  }
+
+  _persist() {
+    const dir = path.dirname(this.filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const content = JSON.stringify(this.data, null, 2);
+    const tmpPath = `${this.filePath}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    try {
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+        fs.writeFileSync(this.filePath, content, 'utf8');
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // Ignore cleanup failure
+        }
+        return;
+      }
+      throw err;
+    }
+  }
+
+  getPoints() {
+    return this.data.points;
+  }
+
+  getPlaces() {
+    return this.data.places;
+  }
+
+  getPins() {
+    return this.data.pins;
+  }
+
+  addPin(pin) {
+    const record = {
+      id: `pin_${crypto.randomUUID()}`,
+      name: String(pin.name || 'Pinned Spot').trim().slice(0, 120),
+      lat: Number(Number(pin.lat).toFixed(7)),
+      lng: Number(Number(pin.lng).toFixed(7)),
+      accuracy: pin.accuracy ?? null,
+      altitude: pin.altitude ?? null,
+      address: String(pin.address || '').trim().slice(0, 240),
+      category: String(pin.category || 'pin').trim().slice(0, 40),
+      timestamp: pin.timestamp || new Date().toISOString(),
+    };
+    this.data.pins.push(record);
+    this._persist();
+    return record;
+  }
+
+  deletePin(id) {
+    const before = this.data.pins.length;
+    this.data.pins = this.data.pins.filter((p) => p.id !== id);
+    if (this.data.pins.length !== before) {
+      this._persist();
+      return true;
+    }
+    return false;
+  }
+
+  addPoint(point) {
+    const recentMatch = this.data.points
+      .slice(-5)
+      .find((existing) => this._isSameSpot(existing, point));
+    if (recentMatch) {
+      if (this._mergeMetadata(recentMatch, point)) {
+        this._persist();
+      }
+      return recentMatch;
+    }
+
+    const record = {
+      ...point,
+      id: point.id || `pt_${crypto.randomUUID()}`,
+    };
+    this.data.points.push(record);
+    this._persist();
+    return record;
+  }
+
+  persistNow() {
+    this._persist();
+  }
+
+  addPointsBatch(points) {
+    const added = points.map((pt) => ({
+      ...pt,
+      id: pt.id || `pt_${crypto.randomUUID()}`,
+    }));
+    this.data.points.push(...added);
+    this._persist();
+    return added;
+  }
+
+  updatePlace(placeKey, updates) {
+    const existing = this.data.places[placeKey] || {};
+    this.data.places[placeKey] = {
+      ...existing,
+      ...(typeof updates.label === 'string' ? { label: updates.label.trim().slice(0, 120) } : {}),
+      ...(typeof updates.category === 'string'
+        ? { category: updates.category.trim().slice(0, 40) }
+        : {}),
+      ...(typeof updates.address === 'string'
+        ? { address: updates.address.trim().slice(0, 240) }
+        : {}),
+      ...(typeof updates.notes === 'string' ? { notes: updates.notes.trim().slice(0, 500) } : {}),
+      updatedAt: new Date().toISOString(),
+    };
+    this._persist();
+    return this.data.places[placeKey];
+  }
+
+  deletePoint(id) {
+    const before = this.data.points.length;
+    this.data.points = this.data.points.filter((p) => p.id !== id);
+    if (this.data.points.length !== before) {
+      this._persist();
+      return true;
+    }
+    return false;
+  }
+
+  clearPoints(predicate = null) {
+    const before = this.data.points.length;
+    if (!predicate) {
+      this.data.points = [];
+      this.data.places = {};
+    } else {
+      this.data.points = this.data.points.filter((p) => !predicate(p));
+    }
+    const removed = before - this.data.points.length;
+    if (removed > 0 || !predicate) {
+      this._persist();
+    }
+    return removed;
+  }
+}
+
+module.exports = { TimelineStorage };

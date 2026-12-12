@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoTimeline — Live Lat/Lng Coordinate Tracker</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Live Coordinate HUD -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
+            <circle cx="12" cy="9.5" r="2.5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>GeoTimeline</h1>
+          <span class="subtitle">Live Lat / Lng Tracker</span>
+        </div>
+      </div>
+
+      <!-- Exact Live Coordinates HUD -->
+      <div class="live-hud" id="liveHud">
+        <a
+          class="gps-status active"
+          id="gpsStatusBadge"
+          href="#"
+          target="_blank"
+          rel="noopener"
+          title="Click to open Live GPS coordinates in Google Maps"
+        >
+          <span class="pulse-dot"></span>
+          <span id="gpsStatusText">Live GPS</span>
+          <span class="gps-status-arrow" aria-hidden="true">↗</span>
+        </a>
+        <div class="coord-readout">
+          <div class="coord-cell">
+            <span class="coord-label">LAT</span>
+            <strong class="coord-val" id="hudLat">—</strong>
+          </div>
+          <div class="coord-cell">
+            <span class="coord-label">LNG</span>
+            <strong class="coord-val" id="hudLng">—</strong>
+          </div>
+          <div class="coord-cell">
+            <span class="coord-label">ACC</span>
+            <strong class="coord-val" id="hudAcc">—</strong>
+          </div>
+        </div>
+        <button class="btn btn-sm btn-copy-hud" id="btnCopyCoords" title="Copy exact lat, lng">
+          Copy
+        </button>
+      </div>
+
+      <!-- Date Switcher -->
+      <div class="date-nav">
+        <button class="btn btn-icon" id="btnPrevDay" title="Previous day" aria-label="Previous day">‹</button>
+        <input type="date" id="datePicker" aria-label="Select timeline date" />
+        <button class="btn btn-icon" id="btnNextDay" title="Next day" aria-label="Next day">›</button>
+        <button class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
+      </div>
+
+      <!-- Theme & Export Actions -->
+      <div class="menu-actions">
+        <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
+        <div class="dropdown">
+          <button class="btn btn-sm btn-ghost" id="btnExportMenu">Export ▾</button>
+          <div class="dropdown-menu hidden" id="exportDropdown">
+            <button data-export="json">Export JSON</button>
+            <button data-export="geojson">Export GeoJSON</button>
+            <button data-export="gpx">Export GPX</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Split Layout -->
+    <main class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <!-- Always-On Live Coordinate Card -->
+        <section class="card tracker-card">
+          <div class="tracker-header">
+            <div class="live-pill-title">
+              <span class="pulse-dot-inline"></span>
+              <h2>Live Exact Location</h2>
+            </div>
+            <span class="tiny-meta" id="lastFixTime">Waiting for fix…</span>
+          </div>
+
+          <div class="live-details-grid">
+            <div><span>DMS</span><strong id="detailDms">—</strong></div>
+            <div><span>Speed</span><strong id="detailSpeed">0.0 km/h</strong></div>
+            <div><span>Altitude</span><strong id="detailAlt">Loading…</strong></div>
+            <div><span>Place</span><strong id="detailAddress">—</strong></div>
+          </div>
+
+          <!-- Direct Lat, Lng Button -> Opens Directly in Google Maps -->
+          <a
+            id="btnLiveLatLngMaps"
+            class="coord-open-btn disabled"
+            href="#"
+            target="_blank"
+            rel="noopener"
+            title="Click to open your exact lat, lng directly in Google Maps"
+          >
+            <span class="coord-open-main" id="liveLatLngBtnText">Waiting for coordinates…</span>
+            <span class="coord-open-tag">Open Maps ↗</span>
+          </a>
+
+          <!-- Pin Current Exact Location (Asks Name) & Refine Accuracy -->
+          <div class="tracker-btn-row">
+            <button class="btn btn-accent" id="btnPinLocation">
+              📌 Pin Location
+            </button>
+            <button class="btn btn-ghost" id="btnRefineGps" title="Request highest-accuracy GPS fix from browser & Windows">
+              🎯 Refine GPS
+            </button>
+          </div>
+        </section>
+
+        <!-- Summary Strip -->
+        <section class="summary-grid">
+          <div class="stat-box">
+            <span class="stat-label">Tracked</span>
+            <strong class="stat-value" id="statPoints">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Pinned</span>
+            <strong class="stat-value" id="statPins">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Distance</span>
+            <strong class="stat-value" id="statDistance">0 m</strong>
+          </div>
+        </section>
+
+        <!-- Named Pinned Locations (Click directly opens in Google Maps) -->
+        <section class="pins-section" id="pinsSection">
+          <div class="feed-header">
+            <h3>Pinned Locations</h3>
+            <span class="tiny-meta">Click pin to open in Maps ↗</span>
+          </div>
+          <div class="pins-list" id="pinsList">
+            <div class="empty-mini">No pinned locations yet. Click <strong>Pin Current Location</strong> above.</div>
+          </div>
+        </section>
+
+        <!-- Chronological Coordinate Timeline (Select any lat, lng) -->
+        <section class="timeline-feed-wrap">
+          <div class="feed-header">
+            <h3>Coordinate Timeline</h3>
+            <div class="feed-header-right">
+              <span class="tiny-meta" id="dayBadge">Today</span>
+              <button class="mini-btn mini-btn-danger" id="btnClearTimeline" title="Delete all timeline coordinates for this view">Clear</button>
+            </div>
+          </div>
+          <div class="timeline-feed" id="timelineFeed">
+            <div class="empty-state">
+              <p>Tracking your coordinates automatically…</p>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Interactive Map Area -->
+      <section class="map-stage">
+        <div id="map" class="map-canvas"></div>
+        <canvas id="fallbackMapCanvas" class="fallback-canvas hidden"></canvas>
+
+        <!-- Floating Map Controls -->
+        <div class="map-floating-controls">
+          <select class="btn btn-map hidden" id="googleMapTypeSelect" aria-label="Map type">
+            <option value="roadmap">Roadmap</option>
+            <option value="satellite">Satellite</option>
+            <option value="hybrid">Hybrid</option>
+            <option value="terrain">Terrain</option>
+          </select>
+          <select class="btn btn-map hidden" id="leafletLayerSelect" aria-label="Map layer">
+            <option value="google_streets">Google Maps</option>
+            <option value="google_hybrid">Google Hybrid</option>
+            <option value="google_satellite">Google Satellite</option>
+            <option value="google_terrain">Google Terrain</option>
+            <option value="osm">OpenStreetMap</option>
+          </select>
+          <button class="btn btn-map" id="btnFitRoute" title="Fit all tracked coordinates in view">
+            ⤢ Fit Track
+          </button>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Draggable 3D Animated Gyroscope Locate Orb -->
+  <button
+    type="button"
+    class="floating-locate-3d"
+    id="floatingLocateMeBtn"
+    title="Drag anywhere • Click to center map on your exact location"
+    aria-label="Locate Me — Center map on my current location"
+  >
+    <span class="locate-3d-halo" aria-hidden="true"></span>
+    <span class="locate-3d-shine" aria-hidden="true"></span>
+    <span class="locate-3d-gyro" aria-hidden="true">
+      <span class="locate-gyro-ring ring-a"></span>
+      <span class="locate-gyro-ring ring-b"></span>
+      <span class="locate-3d-crosshair"></span>
+    </span>
+  </button>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <!-- Pin Current Location Modal (Asks Name) -->
+  <div class="modal-backdrop hidden" id="pinLocationModal">
+    <div class="modal">
+      <h3>Pin Current Location</h3>
+      <p class="tiny-meta modal-coords" id="pinModalCoords">—</p>
+      <label class="modal-field">
+        <span>Location Name *</span>
+        <input type="text" id="pinNameInput" placeholder="e.g. Home, Office, Cafe, Parking" autofocus />
+      </label>
+      <label class="modal-field">
+        <span>Category</span>
+        <select id="pinCategoryInput">
+          <option value="pin">📍 Pin</option>
+          <option value="home">🏠 Home</option>
+          <option value="work">💼 Work</option>
+          <option value="cafe">☕ Cafe</option>
+          <option value="park">🌳 Park</option>
+          <option value="shop">🛍️ Shop</option>
+          <option value="transit">🚆 Transit</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" id="btnCancelPinModal">Cancel</button>
+        <button class="btn btn-primary" id="btnSavePinModal">Save Pin</button>
+      </div>
+    </div>
+  </div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
