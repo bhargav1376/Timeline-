@@ -1800,12 +1800,20 @@ function bindEvents() {
     }
   });
 
+  const setExportDropdownOpen = (open) => {
+    const menu = el('exportDropdown');
+    const trigger = el('btnExportMenu');
+    if (menu) menu.classList.toggle('is-open', open);
+    if (trigger) trigger.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+
   el('btnExportMenu')?.addEventListener('click', (e) => {
     e.stopPropagation();
-    el('exportDropdown')?.classList.toggle('hidden');
+    const isOpen = el('exportDropdown')?.classList.contains('is-open');
+    setExportDropdownOpen(!isOpen);
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.dropdown')) el('exportDropdown')?.classList.add('hidden');
+    if (!e.target.closest('.dropdown')) setExportDropdownOpen(false);
     if (state.selectedPointId || state.selectedPinId) {
       const insideSelectable = e.target.closest(
         '.pin-row, .segment-card, .selected-fix-banner, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, .leaflet-control, .fullscreen-sheet, .modal, .toast, #map'
@@ -1822,7 +1830,7 @@ function bindEvents() {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const fmt = btn.getAttribute('data-export');
-      el('exportDropdown')?.classList.add('hidden');
+      setExportDropdownOpen(false);
       await exportTimeline(fmt);
     });
   });

@@ -89,8 +89,8 @@
         </button>
         <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
         <div class="dropdown">
-          <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu">Export ▾</button>
-          <div class="dropdown-menu hidden" id="exportDropdown">
+          <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+          <div class="dropdown-menu" id="exportDropdown">
             <button type="button" data-export="excel">Export Excel (.xls)</button>
             <button type="button" data-export="csv">Export CSV (.csv)</button>
             <button type="button" data-export="json">Export JSON (.json)</button>

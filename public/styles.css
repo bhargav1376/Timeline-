@@ -762,6 +762,26 @@ html[data-theme="light"] .btn-accent {
   z-index: 950;
   display: flex;
   flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-8px) scale(0.96);
+  transform-origin: top right;
+  transition:
+    opacity 0.2s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.26s;
+}
+
+.dropdown-menu.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
 }
 
 .dropdown-menu button {
@@ -773,10 +793,12 @@ html[data-theme="light"] .btn-accent {
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
 }
 
 .dropdown-menu button:hover {
   background: var(--surface-2);
+  transform: translateX(2px);
 }
 
 /* Workspace Split */
