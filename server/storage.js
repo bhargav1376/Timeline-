@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 class TimelineStorage {
   constructor(filePath) {
     this.filePath = filePath;
+    this.cloudDirty = false;
     this.data = {
       points: [],
       places: {},
@@ -12,6 +13,7 @@ class TimelineStorage {
       users: {},
       hostUserId: '',
       trackingByUser: {},
+      deletedUserIds: [],
     };
     this._ensureLoaded();
   }
@@ -36,6 +38,7 @@ class TimelineStorage {
         hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
         trackingByUser:
           parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
+        deletedUserIds: Array.isArray(parsed.deletedUserIds) ? parsed.deletedUserIds : [],
       };
       const seenCodes = new Set();
       for (const u of Object.values(this.data.users)) {
@@ -50,7 +53,111 @@ class TimelineStorage {
       }
       this._deduplicatePoints();
     } catch {
-      this.data = { points: [], places: {}, pins: [], users: {}, hostUserId: '' };
+      this.data = {
+        points: [],
+        places: {},
+        pins: [],
+        users: {},
+        hostUserId: '',
+        trackingByUser: {},
+        deletedUserIds: [],
+      };
+    }
+  }
+
+  _getCloudConfig() {
+    const url = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+    const token = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+    const key = (process.env.GEOTIMELINE_CLOUD_KEY || 'geotimeline:store:v1').trim();
+    return url && token ? { url, token, key } : null;
+  }
+
+  hasCloudStore() {
+    return Boolean(this._getCloudConfig());
+  }
+
+  isPersistentMode() {
+    return !process.env.VERCEL || this.hasCloudStore();
+  }
+
+  async syncFromCloud() {
+    const cfg = this._getCloudConfig();
+    if (!cfg) return false;
+    try {
+      const resp = await fetch(`${cfg.url}/get/${encodeURIComponent(cfg.key)}`, {
+        headers: { Authorization: `Bearer ${cfg.token}` },
+      });
+      if (!resp.ok) return false;
+      const body = await resp.json();
+      if (!body || !body.result) return false;
+      const parsed = typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+      if (parsed && typeof parsed === 'object') {
+        this.data = {
+          points: Array.isArray(parsed.points) ? parsed.points : [],
+          places: parsed.places && typeof parsed.places === 'object' ? parsed.places : {},
+          pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+          users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+          hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
+          trackingByUser:
+            parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
+          deletedUserIds: Array.isArray(parsed.deletedUserIds) ? parsed.deletedUserIds : [],
+        };
+        this.cloudDirty = false;
+        this._writeLocalDisk();
+        return true;
+      }
+    } catch {
+      // Ignore transient cloud sync errors
+    }
+    return false;
+  }
+
+  async flushToCloud() {
+    const cfg = this._getCloudConfig();
+    if (!cfg) {
+      this.cloudDirty = false;
+      return false;
+    }
+    try {
+      const resp = await fetch(`${cfg.url}/set/${encodeURIComponent(cfg.key)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cfg.token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(this.data),
+      });
+      if (resp.ok) {
+        this.cloudDirty = false;
+        return true;
+      }
+    } catch {
+      // Ignore transient cloud flush errors
+    }
+    return false;
+  }
+
+  _writeLocalDisk() {
+    const dir = path.dirname(this.filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const content = JSON.stringify(this.data, null, 2);
+    const tmpPath = `${this.filePath}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    try {
+      fs.renameSync(tmpPath, this.filePath);
+    } catch (err) {
+      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
+        fs.writeFileSync(this.filePath, content, 'utf8');
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {
+          // Ignore cleanup failure
+        }
+        return;
+      }
+      throw err;
     }
   }
 
@@ -104,27 +211,8 @@ class TimelineStorage {
   }
 
   _persist() {
-    const dir = path.dirname(this.filePath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-    const content = JSON.stringify(this.data, null, 2);
-    const tmpPath = `${this.filePath}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`;
-    fs.writeFileSync(tmpPath, content, 'utf8');
-    try {
-      fs.renameSync(tmpPath, this.filePath);
-    } catch (err) {
-      if (err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
-        fs.writeFileSync(this.filePath, content, 'utf8');
-        try {
-          fs.unlinkSync(tmpPath);
-        } catch {
-          // Ignore cleanup failure
-        }
-        return;
-      }
-      throw err;
-    }
+    this.cloudDirty = true;
+    this._writeLocalDisk();
   }
 
   getPoints() {
@@ -208,11 +296,20 @@ class TimelineStorage {
     return next;
   }
 
+  isUserDeleted(userId) {
+    const clean = typeof userId === 'string' ? userId.trim() : '';
+    if (!clean || !Array.isArray(this.data.deletedUserIds)) return false;
+    return this.data.deletedUserIds.includes(clean);
+  }
+
   upsertUser(input) {
     const id =
       typeof input.id === 'string' && input.id.trim()
         ? input.id.trim().slice(0, 80)
         : `usr_${crypto.randomUUID()}`;
+    if (Array.isArray(this.data.deletedUserIds)) {
+      this.data.deletedUserIds = this.data.deletedUserIds.filter((uid) => uid !== id);
+    }
     const existing = this.data.users[id] || {};
     const palette = ['#2563eb', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
     const fallbackColor = palette[Object.keys(this.data.users).length % palette.length];
@@ -221,7 +318,12 @@ class TimelineStorage {
         .filter((u) => u.id !== id && u.userCode)
         .map((u) => u.userCode)
     );
-    let userCode = existing.userCode || `BA-${id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
+    const requestedCode =
+      typeof input.userCode === 'string' && /^(BA|GT)-[A-Z0-9]{4,12}$/i.test(input.userCode.trim())
+        ? input.userCode.trim().toUpperCase()
+        : '';
+    let userCode =
+      existing.userCode || requestedCode || `BA-${id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
     while (usedCodes.has(userCode)) {
       userCode = `BA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     }
@@ -231,7 +333,12 @@ class TimelineStorage {
       name: String(input.name || existing.name || 'User').trim().slice(0, 80),
       contact: String(input.contact ?? existing.contact ?? '').trim().slice(0, 120),
       avatarColor: String(input.avatarColor || existing.avatarColor || fallbackColor).slice(0, 140),
-      trackingActive: existing.trackingActive !== undefined ? Boolean(existing.trackingActive) : true,
+      trackingActive:
+        input.trackingActive !== undefined
+          ? Boolean(input.trackingActive)
+          : existing.trackingActive !== undefined
+            ? Boolean(existing.trackingActive)
+            : true,
       createdAt: existing.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -244,6 +351,15 @@ class TimelineStorage {
     const hadUser = Boolean(this.data.users[userId]);
     if (hadUser) {
       delete this.data.users[userId];
+    }
+    if (!Array.isArray(this.data.deletedUserIds)) {
+      this.data.deletedUserIds = [];
+    }
+    if (userId && userId !== 'local_host' && !this.data.deletedUserIds.includes(userId)) {
+      this.data.deletedUserIds.push(userId);
+      if (this.data.deletedUserIds.length > 500) {
+        this.data.deletedUserIds = this.data.deletedUserIds.slice(-500);
+      }
     }
     if (this.data.hostUserId === userId) {
       this.data.hostUserId = '';

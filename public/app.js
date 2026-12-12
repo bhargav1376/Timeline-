@@ -920,12 +920,23 @@ async function loadTimeline(silent = false) {
   const data = await resp.json();
 
   if (state.profile?.id && data.userExists === false) {
-    handleDeletedUserRedirect();
+    if (data.deleted === true || data.persistent === true) {
+      handleDeletedUserRedirect();
+      return;
+    }
+    await rehydrateUserToContainer();
     return;
   }
 
   const nextPoints = data.points || [];
   const nextPins = data.pins || [];
+  if (state.profile?.id && nextPoints.length > 0) {
+    try {
+      localStorage.setItem(`geotimeline_cache_points_${state.profile.id}`, JSON.stringify(nextPoints.slice(0, 200)));
+    } catch {
+      // Ignore quota errors
+    }
+  }
 
   const prevCount = state.points.length;
   const prevTopId = state.points[0]?.id || null;
@@ -1965,11 +1976,88 @@ async function tryAutoStartBrowserGps() {
 }
 
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
+const KNOWN_PROFILES_KEY = 'geotimeline_known_profiles';
+
+function rememberKnownProfile(user) {
+  if (!user || !user.id) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+    map[user.id] = {
+      id: user.id,
+      userCode: user.userCode || '',
+      name: user.name || '',
+      contact: user.contact || '',
+      avatarColor: user.avatarColor || '#2563eb',
+    };
+    localStorage.setItem(KNOWN_PROFILES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function findKnownProfile(identifier) {
+  const clean = String(identifier || '').trim();
+  if (!clean) return null;
+  const upper = clean.toUpperCase();
+  const withBa = upper.startsWith('BA-') || upper.startsWith('GT-') ? upper : `BA-${upper}`;
+  const withGt = upper.startsWith('GT-') || upper.startsWith('BA-') ? upper : `GT-${upper}`;
+  try {
+    const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+    if (map[clean]) return map[clean];
+    for (const u of Object.values(map)) {
+      if (u.id?.toLowerCase() === clean.toLowerCase()) return u;
+      if (
+        u.userCode &&
+        (u.userCode.toUpperCase() === upper ||
+          u.userCode.toUpperCase() === withBa ||
+          u.userCode.toUpperCase() === withGt)
+      ) {
+        return u;
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+async function rehydrateUserToContainer() {
+  if (!state.profile?.id || state._rehydrating) return;
+  state._rehydrating = true;
+  try {
+    await fetch('/api/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: state.profile.id,
+        userCode: state.profile.userCode,
+        name: state.profile.name,
+        contact: state.profile.contact || '',
+        avatarColor: state.profile.avatarColor || '#2563eb',
+        trackingActive: state.trackingActive,
+      }),
+    });
+    const cachedRaw = localStorage.getItem(`geotimeline_cache_points_${state.profile.id}`);
+    const cachedPts = JSON.parse(cachedRaw || '[]');
+    if (Array.isArray(cachedPts) && cachedPts.length > 0) {
+      await fetch('/api/points/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ points: cachedPts }),
+      });
+    }
+  } catch {
+    // Ignore transient rehydration error
+  } finally {
+    state._rehydrating = false;
+  }
+}
 
 function saveActiveTabProfile(user) {
   try {
     sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
+    rememberKnownProfile(user);
   } catch {
     // Ignore storage errors
   }
@@ -1983,6 +2071,12 @@ function handleDeletedUserRedirect() {
   stopSilentBrowserGps();
   try {
     sessionStorage.removeItem(PROFILE_STORAGE_KEY);
+    if (deletedId) {
+      localStorage.removeItem(`geotimeline_cache_points_${deletedId}`);
+      const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+      delete map[deletedId];
+      localStorage.setItem(KNOWN_PROFILES_KEY, JSON.stringify(map));
+    }
     const localRaw = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || 'null');
     if (!localRaw || !deletedId || localRaw.id === deletedId) {
       localStorage.removeItem(PROFILE_STORAGE_KEY);
@@ -2081,22 +2175,36 @@ async function restoreProfileByUniqueId() {
       body: JSON.stringify({ uniqueId }),
     });
     const data = await resp.json();
-    if (!resp.ok || !data.user) {
+    let user = resp.ok ? data.user : null;
+    if (!user && resp.status === 404 && !data.deleted && data.persistent === false) {
+      const localMatch = findKnownProfile(uniqueId);
+      if (localMatch) {
+        const reResp = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(localMatch),
+        });
+        if (reResp.ok) {
+          user = (await reResp.json()).user;
+        }
+      }
+    }
+    if (!user) {
       showToast(data.error || 'Account not found for that Unique ID');
       return;
     }
-    state.profile = data.user;
-    state.selectedProfileColor = data.user.avatarColor || '#2563eb';
+    state.profile = user;
+    state.selectedProfileColor = user.avatarColor || '#2563eb';
     state.selectedPointId = null;
     state.selectedPinId = null;
     state.livePosition = null;
     state.lastBrowserFix = null;
     state.keepSelectedPopupOpen = false;
     stopSilentBrowserGps();
-    saveActiveTabProfile(data.user);
+    saveActiveTabProfile(user);
     renderProfileChip();
     el('profileModal')?.classList.add('hidden');
-    showToast(`Restored account: ${data.user.name} (${data.user.userCode || data.user.id})`);
+    showToast(`Restored account: ${user.name} (${user.userCode || user.id})`);
     await syncTrackingStateFromServer();
     await loadTimeline(false);
     await tryAutoStartBrowserGps();
@@ -2333,10 +2441,13 @@ function initHiddenAdminShortcuts() {
   try {
     const verifyResp = await fetch(`/api/users/${encodeURIComponent(state.profile.id)}`);
     if (verifyResp.status === 404) {
-      handleDeletedUserRedirect();
-      return;
-    }
-    if (verifyResp.ok) {
+      const errData = await verifyResp.json().catch(() => ({}));
+      if (errData.deleted === true || errData.persistent === true) {
+        handleDeletedUserRedirect();
+        return;
+      }
+      await rehydrateUserToContainer();
+    } else if (verifyResp.ok) {
       const verifyData = await verifyResp.json();
       if (verifyData.user) {
         state.profile = verifyData.user;

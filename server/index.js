@@ -383,6 +383,11 @@ function createAppHandler(options = {}) {
 
   const handler = async (req, res) => {
     const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    if ((reqUrl.pathname === '/api' || reqUrl.pathname === '/api/') && reqUrl.searchParams.has('__path')) {
+      const subPath = String(reqUrl.searchParams.get('__path') || '').replace(/^\/+/, '');
+      reqUrl.searchParams.delete('__path');
+      reqUrl.pathname = `/api/${subPath}`;
+    }
     const pathname = reqUrl.pathname;
 
     if (req.method === 'OPTIONS') {
@@ -395,15 +400,27 @@ function createAppHandler(options = {}) {
       return;
     }
 
+    const sendApi = async (statusCode, payload) => {
+      if (storage.cloudDirty && storage.hasCloudStore()) {
+        await storage.flushToCloud();
+      }
+      sendJson(res, statusCode, payload);
+    };
+
     // API Routes
     if (pathname.startsWith('/api/')) {
       try {
+        if (storage.hasCloudStore()) {
+          await storage.syncFromCloud();
+        }
         if (req.method === 'GET' && pathname === '/api/health') {
-          sendJson(res, 200, {
+          await sendApi(200, {
             ok: true,
             pointCount: storage.getPoints().length,
             hostUserId: storage.getHostUserId() || null,
             googleMapsConfigured: Boolean(googleMapsApiKey),
+            persistent: storage.isPersistentMode(),
+            cloudStoreConfigured: storage.hasCloudStore(),
             timestamp: new Date().toISOString(),
           });
           return;
@@ -507,12 +524,12 @@ function createAppHandler(options = {}) {
           const body = await readJsonBody(req);
           const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
           if (!userId) {
-            sendJson(res, 400, { error: 'userId is required.' });
+            await sendApi(400, { error: 'userId is required.' });
             return;
           }
           const next = body.active !== undefined ? Boolean(body.active) : !storage.isUserTrackingActive(userId);
           const active = storage.setUserTrackingActive(userId, next);
-          sendJson(res, 200, { userId, active });
+          await sendApi(200, { userId, active });
           return;
         }
 
@@ -520,7 +537,7 @@ function createAppHandler(options = {}) {
           const users = Object.values(storage.getUsers()).sort(
             (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt)
           );
-          sendJson(res, 200, { users });
+          await sendApi(200, { users });
           return;
         }
 
@@ -528,10 +545,15 @@ function createAppHandler(options = {}) {
           const userId = decodeURIComponent(pathname.slice('/api/users/'.length));
           const user = userId ? storage.findUserByIdentifier(userId) : null;
           if (!user) {
-            sendJson(res, 404, { exists: false, error: 'User not found.' });
+            await sendApi(404, {
+              exists: false,
+              deleted: storage.isUserDeleted(userId),
+              persistent: storage.isPersistentMode(),
+              error: 'User not found.',
+            });
             return;
           }
-          sendJson(res, 200, { exists: true, user });
+          await sendApi(200, { exists: true, persistent: storage.isPersistentMode(), user });
           return;
         }
 
@@ -540,8 +562,10 @@ function createAppHandler(options = {}) {
           const identifier = typeof body.uniqueId === 'string' ? body.uniqueId : body.identifier;
           const user = storage.findUserByIdentifier(identifier);
           if (!user) {
-            sendJson(res, 404, {
+            await sendApi(404, {
               exists: false,
+              deleted: storage.isUserDeleted(identifier),
+              persistent: storage.isPersistentMode(),
               error: 'Unique ID not found. Check your BA-XXXXXX or usr_... code.',
             });
             return;
@@ -549,7 +573,7 @@ function createAppHandler(options = {}) {
           if (isLoopbackRequest(req)) {
             storage.setHostUserId(user.id);
           }
-          sendJson(res, 200, { exists: true, user });
+          await sendApi(200, { exists: true, persistent: storage.isPersistentMode(), user });
           return;
         }
 
@@ -557,19 +581,21 @@ function createAppHandler(options = {}) {
           const body = await readJsonBody(req);
           const name = typeof body.name === 'string' ? body.name.trim() : '';
           if (name.length < 3) {
-            sendJson(res, 400, { error: 'Profile name must be at least 3 characters.' });
+            await sendApi(400, { error: 'Profile name must be at least 3 characters.' });
             return;
           }
           const user = storage.upsertUser({
             id: body.id,
+            userCode: body.userCode,
             name,
             contact: body.contact,
             avatarColor: body.avatarColor,
+            trackingActive: body.trackingActive,
           });
           if (isLoopbackRequest(req)) {
             storage.setHostUserId(user.id);
           }
-          sendJson(res, 201, { user });
+          await sendApi(201, { user, persistent: storage.isPersistentMode() });
           return;
         }
 
@@ -665,23 +691,23 @@ function createAppHandler(options = {}) {
           const body = await readJsonBody(req);
           const next = body.active !== undefined ? Boolean(body.active) : !storage.isUserTrackingActive(userId);
           const active = storage.setUserTrackingActive(userId, next);
-          sendJson(res, 200, { userId, active });
+          await sendApi(200, { userId, active });
           return;
         }
 
         if (req.method === 'DELETE' && pathname.startsWith('/api/admin/users/')) {
           if (!verifyAdminRequest(req)) {
-            sendJson(res, 401, { error: 'Admin authentication required.' });
+            await sendApi(401, { error: 'Admin authentication required.' });
             return;
           }
           const userId = decodeURIComponent(pathname.slice('/api/admin/users/'.length));
           if (!userId) {
-            sendJson(res, 400, { error: 'User ID is required.' });
+            await sendApi(400, { error: 'User ID is required.' });
             return;
           }
           const result = storage.deleteUser(userId);
           if (!result.deleted) {
-            sendJson(res, 404, { error: 'User not found.' });
+            await sendApi(404, { error: 'User not found.' });
             return;
           }
           if (writeOutputFiles) {
@@ -689,7 +715,7 @@ function createAppHandler(options = {}) {
             const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
             fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
           }
-          sendJson(res, 200, { userId, ...result });
+          await sendApi(200, { userId, ...result });
           return;
         }
 
@@ -739,7 +765,7 @@ function createAppHandler(options = {}) {
             const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
             fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
           }
-          sendJson(res, 201, { pin });
+          await sendApi(201, { pin });
           return;
         }
 
@@ -747,7 +773,7 @@ function createAppHandler(options = {}) {
           const id = decodeURIComponent(pathname.slice('/api/pins/'.length));
           const deleted = storage.deletePin(id);
           if (!deleted) {
-            sendJson(res, 404, { error: 'Pin not found.' });
+            await sendApi(404, { error: 'Pin not found.' });
             return;
           }
           if (writeOutputFiles) {
@@ -755,7 +781,7 @@ function createAppHandler(options = {}) {
             const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
             fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
           }
-          sendJson(res, 200, { deleted: id });
+          await sendApi(200, { deleted: id });
           return;
         }
 
@@ -792,7 +818,7 @@ function createAppHandler(options = {}) {
             const latestPayload = writeLatestJson(saved);
             appendLogFiles(latestPayload);
           }
-          sendJson(res, 201, { point: saved });
+          await sendApi(201, { point: saved });
           return;
         }
 
@@ -800,20 +826,20 @@ function createAppHandler(options = {}) {
           const body = await readJsonBody(req, 10 * 1024 * 1024);
           const incoming = Array.isArray(body) ? body : body.points;
           if (!Array.isArray(incoming) || incoming.length === 0) {
-            sendJson(res, 400, { error: 'Expected a non-empty array of points.' });
+            await sendApi(400, { error: 'Expected a non-empty array of points.' });
             return;
           }
           const validPoints = [];
           for (let i = 0; i < incoming.length; i++) {
             const { point, error } = validatePoint(incoming[i]);
             if (error) {
-              sendJson(res, 400, { error: `Point at index ${i}: ${error}` });
+              await sendApi(400, { error: `Point at index ${i}: ${error}` });
               return;
             }
             validPoints.push(point);
           }
           const saved = storage.addPointsBatch(validPoints);
-          sendJson(res, 201, { count: saved.length, points: saved });
+          await sendApi(201, { count: saved.length, points: saved });
           return;
         }
 
@@ -827,17 +853,17 @@ function createAppHandler(options = {}) {
             const removed = userIdFilter
               ? storage.clearPoints((p) => matchesUser(p))
               : storage.clearPoints(null);
-            sendJson(res, 200, { removed });
+            await sendApi(200, { removed });
             return;
           }
           if (!dateFilter) {
-            sendJson(res, 400, { error: 'Specify ?date=YYYY-MM-DD or ?all=true.' });
+            await sendApi(400, { error: 'Specify ?date=YYYY-MM-DD or ?all=true.' });
             return;
           }
           const removed = storage.clearPoints(
             (p) => matchesUser(p) && toDateKey(p.timestamp) === dateFilter
           );
-          sendJson(res, 200, { removed, date: dateFilter });
+          await sendApi(200, { removed, date: dateFilter });
           return;
         }
 
@@ -845,22 +871,22 @@ function createAppHandler(options = {}) {
           const id = decodeURIComponent(pathname.slice('/api/points/'.length));
           const deleted = storage.deletePoint(id);
           if (!deleted) {
-            sendJson(res, 404, { error: 'Point not found.' });
+            await sendApi(404, { error: 'Point not found.' });
             return;
           }
-          sendJson(res, 200, { deleted: id });
+          await sendApi(200, { deleted: id });
           return;
         }
 
         if (req.method === 'PATCH' && pathname.startsWith('/api/places/')) {
           const placeKey = decodeURIComponent(pathname.slice('/api/places/'.length));
           if (!placeKey) {
-            sendJson(res, 400, { error: 'Place key is required.' });
+            await sendApi(400, { error: 'Place key is required.' });
             return;
           }
           const body = await readJsonBody(req);
           const updated = storage.updatePlace(placeKey, body);
-          sendJson(res, 200, { placeKey, place: updated });
+          await sendApi(200, { placeKey, place: updated });
           return;
         }
 
@@ -927,10 +953,12 @@ function createAppHandler(options = {}) {
           pins = [...pins].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
           const userExists =
             !userIdFilter || userIdFilter === 'local_host' || Boolean(storage.getUser(userIdFilter));
-          sendJson(res, 200, {
+          await sendApi(200, {
             date: activeDate,
             days,
             userExists,
+            deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
+            persistent: storage.isPersistentMode(),
             points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
             pins,
             ...timeline,
@@ -947,7 +975,7 @@ function createAppHandler(options = {}) {
             : toDateKey(new Date().toISOString());
           const demoPoints = buildDemoPoints(lat, lng, date);
           const saved = storage.addPointsBatch(demoPoints);
-          sendJson(res, 201, { date, count: saved.length });
+          await sendApi(201, { date, count: saved.length });
           return;
         }
 

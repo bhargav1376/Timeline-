@@ -1,5 +1,60 @@
 const el = (id) => document.getElementById(id);
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
+const KNOWN_PROFILES_KEY = 'geotimeline_known_profiles';
+
+function rememberKnownProfile(user) {
+  if (!user || !user.id) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+    map[user.id] = {
+      id: user.id,
+      userCode: user.userCode || '',
+      name: user.name || '',
+      contact: user.contact || '',
+      avatarColor: user.avatarColor || '#2563eb',
+    };
+    localStorage.setItem(KNOWN_PROFILES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function forgetKnownProfile(userId) {
+  if (!userId) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+    delete map[userId];
+    localStorage.setItem(KNOWN_PROFILES_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function findKnownProfile(identifier) {
+  const clean = String(identifier || '').trim();
+  if (!clean) return null;
+  const upper = clean.toUpperCase();
+  const withBa = upper.startsWith('BA-') || upper.startsWith('GT-') ? upper : `BA-${upper}`;
+  const withGt = upper.startsWith('GT-') || upper.startsWith('BA-') ? upper : `GT-${upper}`;
+  try {
+    const map = JSON.parse(localStorage.getItem(KNOWN_PROFILES_KEY) || '{}');
+    if (map[clean]) return map[clean];
+    for (const u of Object.values(map)) {
+      if (u.id?.toLowerCase() === clean.toLowerCase()) return u;
+      if (
+        u.userCode &&
+        (u.userCode.toUpperCase() === upper ||
+          u.userCode.toUpperCase() === withBa ||
+          u.userCode.toUpperCase() === withGt)
+      ) {
+        return u;
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
 
 let deferredPrompt = null;
 let selectedProfileColor = '#2563eb';
@@ -163,12 +218,24 @@ async function enforceFirstTimeLandingGate() {
       if (data.user) {
         sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
         localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+        rememberKnownProfile(data.user);
       }
       window.location.replace('/tracker');
       return true;
     }
     if (resp.status === 404) {
+      const errData = await resp.json().catch(() => ({}));
+      if (!errData.deleted && errData.persistent === false) {
+        await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(saved),
+        }).catch(() => {});
+        window.location.replace('/tracker');
+        return true;
+      }
       sessionStorage.removeItem(PROFILE_STORAGE_KEY);
+      forgetKnownProfile(saved.id);
       try {
         const storedLocal = JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY) || 'null');
         if (!storedLocal || storedLocal.id === saved.id) {
@@ -259,17 +326,32 @@ async function restoreAndLaunchByUniqueId() {
       body: JSON.stringify({ uniqueId }),
     });
     const data = await resp.json();
-    if (!resp.ok || !data.user) {
+    let user = resp.ok ? data.user : null;
+    if (!user && resp.status === 404 && !data.deleted && data.persistent === false) {
+      const localMatch = findKnownProfile(uniqueId);
+      if (localMatch) {
+        const reResp = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(localMatch),
+        });
+        if (reResp.ok) {
+          user = (await reResp.json()).user;
+        }
+      }
+    }
+    if (!user) {
       showLandingToast(data.error || 'Account ID not found.');
       return;
     }
     try {
-      sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
-      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+      sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
+      localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
+      rememberKnownProfile(user);
     } catch {
       // Ignore storage errors
     }
-    showLandingToast(`Welcome back, ${data.user.name}!`);
+    showLandingToast(`Welcome back, ${user.name}!`);
     window.location.href = '/tracker';
   } catch {
     showLandingToast('Unable to verify Unique ID.');
@@ -304,6 +386,7 @@ async function saveAndLaunchTracker() {
   try {
     sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
+    rememberKnownProfile(data.user);
   } catch {
     // Ignore storage errors
   }

@@ -359,16 +359,31 @@ describe('API integration', () => {
       false
     );
 
-    // Deleted user returns 404 on GET /api/users/:id and userExists:false on timeline
+    // Deleted user returns 404 + deleted:true on GET /api/users/:id and userExists:false + deleted:true on timeline
     const checkDeletedUserResp = await fetch(
       `${baseUrl}/api/users/${encodeURIComponent(createdUser.id)}`
     );
     assert.equal(checkDeletedUserResp.status, 404);
+    const checkDeletedUserData = await checkDeletedUserResp.json();
+    assert.equal(checkDeletedUserData.deleted, true);
+
     const deletedTlResp = await fetch(
       `${baseUrl}/api/timeline?date=all&userId=${encodeURIComponent(createdUser.id)}`
     );
     const deletedTlData = await deletedTlResp.json();
     assert.equal(deletedTlData.userExists, false);
+    assert.equal(deletedTlData.deleted, true);
+
+    // Vercel rewrite style /api?__path=... preserves subpaths and query parameters
+    const rewrittenHealth = await fetch(`${baseUrl}/api?__path=health`);
+    assert.equal(rewrittenHealth.status, 200);
+    assert.equal((await rewrittenHealth.json()).ok, true);
+
+    const rewrittenTl = await fetch(
+      `${baseUrl}/api?date=all&userId=${encodeURIComponent(createdUser.id)}&__path=timeline`
+    );
+    assert.equal(rewrittenTl.status, 200);
+    assert.equal((await rewrittenTl.json()).deleted, true);
 
     // Multiple users can register with the exact same name and get distinct unique IDs & codes
     const sameNameResp1 = await fetch(`${baseUrl}/api/users`, {
