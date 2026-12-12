@@ -325,6 +325,13 @@ function segmentTimeline(rawPoints, placeOverrides = {}, options = {}) {
     }
   }
 
+  let pointPathMeters = 0;
+  for (let i = 1; i < points.length; i++) {
+    const d = haversineDistance(points[i - 1].lat, points[i - 1].lng, points[i].lat, points[i].lng);
+    if (d >= 1.5 && d <= 200000) pointPathMeters += d;
+  }
+  totalDistanceMeters = Math.max(totalDistanceMeters, Math.round(pointPathMeters));
+
   return {
     segments,
     summary: {

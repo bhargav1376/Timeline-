@@ -448,6 +448,26 @@ function renderAllUsersMarkers() {
   }
 }
 
+function haversineMetersAdmin(a, b) {
+  const R = 6371000;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const lat1 = (a.lat * Math.PI) / 180;
+  const lat2 = (b.lat * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+
+function calcTotalDistanceAdmin(points) {
+  const chrono = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  let total = 0;
+  for (let i = 1; i < chrono.length; i++) {
+    const d = haversineMetersAdmin(chrono[i - 1], chrono[i]);
+    if (d >= 1.5 && d <= 200000) total += d;
+  }
+  return Math.round(total);
+}
+
 async function selectUser(userId) {
   state.selectedUserId = userId;
   state.selectedPointId = null;
@@ -522,7 +542,11 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   }
   if (el('adminStatPoints')) el('adminStatPoints').textContent = String(mergedPoints.length);
   if (el('adminStatPins')) el('adminStatPins').textContent = String(mergedPins.length);
-  if (el('adminStatDistance')) el('adminStatDistance').textContent = formatDistance(data.summary?.totalDistanceMeters || 0);
+  const displayDist = Math.max(
+    data.summary?.totalDistanceMeters || 0,
+    calcTotalDistanceAdmin(mergedPoints)
+  );
+  if (el('adminStatDistance')) el('adminStatDistance').textContent = formatDistance(displayDist);
 
   renderSelectedUserPins(mergedPins);
   renderSelectedUserTimelineFeed(mergedPoints);
