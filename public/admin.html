@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/styles.css?v=41" />
+  <link rel="stylesheet" href="/styles.css?v=43" />
 </head>
 
 <body>
@@ -36,6 +36,10 @@
         <div class="admin-stat-pill">
           <span>Users</span>
           <strong id="adminUserCount">0</strong>
+        </div>
+        <div class="admin-stat-pill">
+          <span>Running</span>
+          <strong id="adminRunningCount" class="admin-running-stat">0 / 0</strong>
         </div>
         <div class="admin-stat-pill">
           <span>Total Fixes</span>
@@ -143,9 +147,9 @@
               <span class="tiny-meta admin-timeline-meta-pill" id="adminTimelineMeta">—</span>
             </div>
             <div class="admin-timeline-actions-row">
-              <button type="button" class="mini-btn hidden" id="btnAdminToggleSelectedTrack"
+              <button type="button" class="mini-btn btn-admin-track-action hidden" id="btnAdminToggleSelectedTrack"
                 title="Start or stop tracking for this user"></button>
-              <button type="button" class="mini-btn hidden" id="btnAdminManageSelectedUser"
+              <button type="button" class="mini-btn btn-admin-settings-pill hidden" id="btnAdminManageSelectedUser"
                 title="Inspect profile details, time frame &amp; user settings">⚙ Settings</button>
               <div class="admin-timeline-export-group">
                 <button type="button" class="mini-btn" id="btnTimelineExportPanel"
@@ -386,11 +390,34 @@
         </label>
       </div>
 
+      <div class="admin-last-loc-box" id="adminManageLastLocBox">
+        <div class="admin-last-loc-info">
+          <span class="admin-last-loc-label">Last Location (Lat, Lng)</span>
+          <div class="coords-copy-wrap">
+            <strong class="admin-last-loc-coords" id="adminManageLastCoords">No coordinates yet</strong>
+            <button type="button" class="btn-copy-coord-icon hidden" id="btnAdminCopyLastCoords" title="Copy coordinates" aria-label="Copy coordinates">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+            </button>
+          </div>
+          <span class="tiny-meta" id="adminManageLastMeta">Waiting for GPS fix</span>
+        </div>
+        <a class="btn-settings-accent disabled" id="btnAdminManageLastMaps" href="#" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
+      </div>
+
       <div class="modal-field">
         <span>Live Tracking Status</span>
         <div class="admin-status-toggle-group">
-          <button type="button" class="admin-status-btn" id="btnAdminManageStatusRun">▶ Running</button>
-          <button type="button" class="admin-status-btn" id="btnAdminManageStatusStop">⏹ Stopped</button>
+          <button type="button" class="admin-status-btn" id="btnAdminManageStatusRun">
+            <span class="status-blink-dot" aria-hidden="true"></span>
+            <span>▶ Running</span>
+          </button>
+          <button type="button" class="admin-status-btn" id="btnAdminManageStatusStop">
+            <span class="status-blink-dot" aria-hidden="true"></span>
+            <span>⏹ Stopped</span>
+          </button>
         </div>
       </div>
 
@@ -487,7 +514,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="/admin.js?v=41"></script>
+  <script type="module" src="/admin.js?v=43"></script>
 </body>
 
 </html>

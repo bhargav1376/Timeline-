@@ -1,5 +1,5 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=41';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=43';
 
 if ('serviceWorker' in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);
@@ -129,6 +129,21 @@ function escapeHtml(text) {
 function googleMapsUrl(lat, lng) {
   return `https://www.google.com/maps?q=${Number(lat).toFixed(7)},${Number(lng).toFixed(7)}`;
 }
+
+async function copyAdminCoords(lat, lng) {
+  const text = `${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+  try {
+    await navigator.clipboard.writeText(text);
+    showAdminToast(`Copied ${text}`);
+  } catch {
+    showAdminToast(`Coordinates: ${text}`);
+  }
+}
+
+const ADMIN_COPY_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+const ADMIN_SETTINGS_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+const ADMIN_MAP_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>`;
+const ADMIN_TRASH_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>`;
 
 function showAdminToast(msg) {
   const toast = el('toast');
@@ -390,6 +405,10 @@ async function fetchUsers() {
   state.users = incomingUsers;
 
   el('adminUserCount').textContent = String(state.users.length);
+  const runningCount = state.users.filter((u) => u.trackingActive !== false).length;
+  if (el('adminRunningCount')) {
+    el('adminRunningCount').textContent = `${runningCount} / ${state.users.length}`;
+  }
   const totalPts = state.users.reduce((sum, u) => sum + (u.pointCount || 0), 0);
   el('adminPointCount').textContent = String(totalPts);
 
@@ -456,14 +475,17 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
         </div>
       </div>
       <div class="segment-actions">
-        <button class="mini-btn" type="button" data-manage-user="${escapeHtml(u.id)}" title="Open user Tracker Settings">⚙ Settings</button>
-        <button class="mini-btn ${isRunning ? 'mini-btn-stop' : 'mini-btn-start'}" type="button" data-toggle-track="${escapeHtml(u.id)}" title="${isRunning ? 'Stop tracking for this user' : 'Start tracking for this user'}">${isRunning ? '⏹ Stop' : '▶ Start'}</button>
-        ${latest ? `<a class="mini-btn" href="${googleMapsUrl(latest.lat, latest.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>` : ''}
-        <button class="mini-btn mini-btn-danger" type="button" data-del-user="${escapeHtml(u.id)}" title="Delete user and all their history">✕</button>
+        <button class="mini-btn btn-admin-settings-pill btn-admin-icon-only" type="button" data-manage-user="${escapeHtml(u.id)}" title="Open user Tracker Settings" aria-label="User Settings">${ADMIN_SETTINGS_SVG}</button>
+        <button class="mini-btn btn-admin-track-action ${isRunning ? 'mini-btn-stop' : 'mini-btn-start'}" type="button" data-toggle-track="${escapeHtml(u.id)}" title="${isRunning ? 'Stop tracking for this user' : 'Start tracking for this user'}">${isRunning ? '⏹ Stop' : '▶ Start'}</button>
+        ${latest ? `<a class="mini-btn btn-admin-map-icon btn-admin-icon-only" href="${googleMapsUrl(latest.lat, latest.lng)}" target="_blank" rel="noopener" title="Open in Google Maps" aria-label="Open in Google Maps" style="text-decoration:none;">${ADMIN_MAP_SVG}</a>` : ''}
+        <button class="mini-btn btn-admin-delete-icon btn-admin-icon-only" type="button" data-del-user="${escapeHtml(u.id)}" title="Delete user and all their history" aria-label="Delete user">${ADMIN_TRASH_SVG}</button>
       </div>
     </div>
     <div class="admin-user-coords">
-      <span>${coordStr}</span>
+      <span class="coords-copy-wrap">
+        <span>${coordStr}</span>
+        ${latest ? `<button type="button" class="btn-copy-coord-icon" data-copy-user-coords title="Copy coordinates" aria-label="Copy coordinates">${ADMIN_COPY_SVG}</button>` : ''}
+      </span>
       <span class="tiny-meta">${latest ? formatTime(latest.timestamp) : ''}</span>
     </div>
     ${latest?.address ? `<div class="tiny-meta">${escapeHtml(latest.address)}</div>` : ''}
@@ -471,6 +493,10 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
 
   const link = card.querySelector('a');
   if (link) link.addEventListener('click', (e) => e.stopPropagation());
+  card.querySelector('[data-copy-user-coords]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (latest) copyAdminCoords(latest.lat, latest.lng);
+  });
   card.querySelector('[data-manage-user]')?.addEventListener('click', (e) => {
     e.stopPropagation();
     openAdminUserManageModal(u.id);
@@ -887,7 +913,10 @@ function createAdminTimelineCardElement(pt, idx, fromFullscreen = false) {
       <div class="segment-time">${formatTime(pt.timestamp)}</div>
     </div>
     <div class="segment-coords">
-      <span>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</span>
+      <span class="coords-copy-wrap">
+        <span>${pt.lat.toFixed(6)}, ${pt.lng.toFixed(6)}</span>
+        <button type="button" class="btn-copy-coord-icon" data-copy-pt-coords title="Copy coordinates" aria-label="Copy coordinates">${ADMIN_COPY_SVG}</button>
+      </span>
       <a class="mini-btn" href="${googleMapsUrl(pt.lat, pt.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>
     </div>
     <div class="segment-meta">
@@ -895,6 +924,10 @@ function createAdminTimelineCardElement(pt, idx, fromFullscreen = false) {
     </div>
   `;
   card.querySelector('a').addEventListener('click', (e) => e.stopPropagation());
+  card.querySelector('[data-copy-pt-coords]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyAdminCoords(pt.lat, pt.lng);
+  });
   return card;
 }
 
@@ -1463,6 +1496,34 @@ function bindEvents() {
         ? `${u.latestPoint.lat.toFixed(5)}, ${u.latestPoint.lng.toFixed(5)}${u.latestPoint.address ? ` • ${u.latestPoint.address}` : ''}`
         : 'No fixes yet';
     }
+    const lastCoordsEl = el('adminManageLastCoords');
+    const lastMetaEl = el('adminManageLastMeta');
+    const lastMapsBtn = el('btnAdminManageLastMaps');
+    const lastCopyBtn = el('btnAdminCopyLastCoords');
+    if (u.latestPoint) {
+      if (lastCoordsEl) lastCoordsEl.textContent = `${u.latestPoint.lat.toFixed(6)}, ${u.latestPoint.lng.toFixed(6)}`;
+      if (lastMetaEl) {
+        const addr = u.latestPoint.address ? `${u.latestPoint.address} • ` : '';
+        lastMetaEl.textContent = `${addr}${formatTime(u.latestPoint.timestamp)}`;
+      }
+      if (lastMapsBtn) {
+        lastMapsBtn.href = googleMapsUrl(u.latestPoint.lat, u.latestPoint.lng);
+        lastMapsBtn.classList.remove('disabled');
+      }
+      if (lastCopyBtn) {
+        lastCopyBtn.classList.remove('hidden');
+        lastCopyBtn.dataset.lat = String(u.latestPoint.lat);
+        lastCopyBtn.dataset.lng = String(u.latestPoint.lng);
+      }
+    } else {
+      if (lastCoordsEl) lastCoordsEl.textContent = 'No coordinates yet';
+      if (lastMetaEl) lastMetaEl.textContent = 'Waiting for GPS fix';
+      if (lastMapsBtn) {
+        lastMapsBtn.href = '#';
+        lastMapsBtn.classList.add('disabled');
+      }
+      lastCopyBtn?.classList.add('hidden');
+    }
     if (el('adminManageUserName')) el('adminManageUserName').value = u.name || '';
     if (el('adminManageUserContact')) el('adminManageUserContact').value = u.contact || '';
     el('adminManageProfileEditBox')?.classList.add('hidden');
@@ -1557,6 +1618,12 @@ function bindEvents() {
   });
   el('btnAdminManageSelectedUser')?.addEventListener('click', () => {
     if (state.selectedUserId) openAdminUserManageModal(state.selectedUserId);
+  });
+  el('btnAdminCopyLastCoords')?.addEventListener('click', () => {
+    const btn = el('btnAdminCopyLastCoords');
+    const lat = Number(btn?.dataset?.lat);
+    const lng = Number(btn?.dataset?.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) copyAdminCoords(lat, lng);
   });
   el('btnAdminManageStatusRun')?.addEventListener('click', () => {
     state.managedUserRunning = true;
