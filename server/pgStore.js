@@ -27,9 +27,17 @@ class PgTimelineAdapter {
           contact TEXT NOT NULL DEFAULT '',
           avatar_color TEXT NOT NULL DEFAULT '#2563eb',
           tracking_active BOOLEAN NOT NULL DEFAULT TRUE,
+          track_interval_sec INTEGER NOT NULL DEFAULT 5,
+          user_settings JSONB NOT NULL DEFAULT '{}'::jsonb,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        ALTER TABLE gt_users
+          ADD COLUMN IF NOT EXISTS track_interval_sec INTEGER NOT NULL DEFAULT 5;
+
+        ALTER TABLE gt_users
+          ADD COLUMN IF NOT EXISTS user_settings JSONB NOT NULL DEFAULT '{}'::jsonb;
 
         CREATE TABLE IF NOT EXISTS gt_points (
           id TEXT PRIMARY KEY,
@@ -93,7 +101,7 @@ class PgTimelineAdapter {
     await this.ensureSchema();
     const [usersRes, pointsRes, pinsRes, placesRes, metaRes] = await Promise.all([
       this.pool.query(
-        'SELECT id, user_code, name, contact, avatar_color, tracking_active, created_at, updated_at FROM gt_users'
+        'SELECT id, user_code, name, contact, avatar_color, tracking_active, track_interval_sec, user_settings, created_at, updated_at FROM gt_users'
       ),
       this.pool.query(
         'SELECT id, user_id, user_name, lat, lng, accuracy, altitude, speed, heading, address, source, label, category, timestamp FROM gt_points ORDER BY timestamp ASC'
@@ -107,6 +115,7 @@ class PgTimelineAdapter {
 
     const users = {};
     for (const r of usersRes.rows) {
+      const intervalNum = Number(r.track_interval_sec);
       users[r.id] = {
         id: r.id,
         userCode: r.user_code,
@@ -114,6 +123,8 @@ class PgTimelineAdapter {
         contact: r.contact || '',
         avatarColor: r.avatar_color || '#2563eb',
         trackingActive: r.tracking_active !== false,
+        trackIntervalSec: Number.isFinite(intervalNum) && intervalNum >= 1 ? Math.round(intervalNum) : 5,
+        settings: r.user_settings && typeof r.user_settings === 'object' ? r.user_settings : {},
         createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at),
       };
@@ -254,15 +265,20 @@ class PgTimelineAdapter {
         }
         if (op.type === 'upsertUser') {
           const u = op.user;
+          const intervalSec = Number.isFinite(Number(u.trackIntervalSec)) && Number(u.trackIntervalSec) >= 1
+            ? Math.min(86400, Math.round(Number(u.trackIntervalSec)))
+            : 5;
           await client.query(
-            `INSERT INTO gt_users (id, user_code, name, contact, avatar_color, tracking_active, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8::timestamptz)
+            `INSERT INTO gt_users (id, user_code, name, contact, avatar_color, tracking_active, track_interval_sec, user_settings, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::timestamptz, $10::timestamptz)
              ON CONFLICT (id) DO UPDATE SET
                user_code = EXCLUDED.user_code,
                name = EXCLUDED.name,
                contact = EXCLUDED.contact,
                avatar_color = EXCLUDED.avatar_color,
                tracking_active = EXCLUDED.tracking_active,
+               track_interval_sec = EXCLUDED.track_interval_sec,
+               user_settings = EXCLUDED.user_settings,
                updated_at = EXCLUDED.updated_at`,
             [
               u.id,
@@ -271,6 +287,8 @@ class PgTimelineAdapter {
               u.contact || '',
               u.avatarColor || '#2563eb',
               u.trackingActive !== false,
+              intervalSec,
+              JSON.stringify(u.settings && typeof u.settings === 'object' ? u.settings : {}),
               u.createdAt,
               u.updatedAt,
             ]

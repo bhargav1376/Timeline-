@@ -1,7 +1,41 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=41';
+
+if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || swReloaded) return;
+    swReloaded = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker.register('/sw.js').then((reg) => reg.update().catch(() => {})).catch(() => {});
+}
 
 const ADMIN_TOKEN_KEY = 'geotimeline_admin_token';
+const ADMIN_SETTINGS_KEY = 'geotimeline_admin_settings_v1';
+
+function loadAdminSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ADMIN_SETTINGS_KEY) || '{}');
+    const pollMs = [3000, 5000, 12000].includes(Number(raw.pollMs)) ? Number(raw.pollMs) : 5000;
+    return {
+      pollMs,
+      mapLayer: typeof raw.mapLayer === 'string' && raw.mapLayer ? raw.mapLayer : '',
+      autoFitOnSelect: raw.autoFitOnSelect !== false,
+    };
+  } catch {
+    return { pollMs: 5000, mapLayer: '', autoFitOnSelect: true };
+  }
+}
+
+function saveAdminSettings() {
+  try {
+    localStorage.setItem(ADMIN_SETTINGS_KEY, JSON.stringify(state.adminSettings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 const TILE_PROVIDERS = {
   google_streets: {
@@ -57,6 +91,10 @@ const state = {
   layoutDesigner: null,
   lastUsersSignature: '',
   lastTimelineSignature: '',
+  adminSettings: loadAdminSettings(),
+  managedUserId: null,
+  managedUserRunning: true,
+  managedUserIntervalSec: 5,
 };
 
 const el = (id) => document.getElementById(id);
@@ -290,7 +328,8 @@ function logoutAdmin() {
 }
 
 function initMap() {
-  const provider = TILE_PROVIDERS.google_streets;
+  const layerKey = el('adminLayerSelect')?.value || state.adminSettings?.mapLayer || 'google_streets';
+  const provider = TILE_PROVIDERS[layerKey] || TILE_PROVIDERS.google_streets;
   state.map = L.map('map', { zoomControl: true, attributionControl: false }).setView([17.4259, 78.3264], 13);
   state.tileLayer = L.tileLayer(provider.url, {
     maxZoom: 20,
@@ -359,9 +398,12 @@ async function fetchUsers() {
     items: state.users.map((u) => [
       u.id,
       u.name,
+      u.contact || '',
       u.pointCount || 0,
       u.pinCount || 0,
       u.trackingActive !== false,
+      u.trackIntervalSec || 5,
+      JSON.stringify(u.settings || {}),
       u.latestPoint?.timestamp || '',
       u.avatarColor || '',
     ]),
@@ -390,17 +432,31 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
   const initial = (u.name || 'U').trim()[0].toUpperCase();
   const codeBadge = u.userCode ? ` <span class="tiny-meta" style="font-family:var(--mono);opacity:0.85;">(${escapeHtml(u.userCode)})</span>` : '';
   const isRunning = u.trackingActive !== false;
-  const statusPill = `<span class="admin-track-pill ${isRunning ? 'is-running' : 'is-stopped'}"><span class="admin-track-dot"></span>${isRunning ? 'Running' : 'Stopped'}</span>`;
+  const intervalSec = Number.isFinite(Number(u.trackIntervalSec)) && Number(u.trackIntervalSec) >= 1
+    ? Math.round(Number(u.trackIntervalSec))
+    : 5;
+  const intervalLabel = intervalSec >= 60 && intervalSec % 60 === 0 ? `${intervalSec / 60}m` : `${intervalSec}s`;
+  const mapLayerLabels = {
+    google_streets: 'Google Maps',
+    google_hybrid: 'Hybrid',
+    google_satellite: 'Satellite',
+    google_terrain: 'Terrain',
+    osm: 'OSM',
+  };
+  const userLayerLabel = mapLayerLabels[u.settings?.mapLayer] || 'Google Maps';
+  const userAlertsLabel = u.settings?.toastsEnabled === false ? 'Alerts Off' : 'Alerts On';
+  const statusPill = `<span class="admin-track-pill ${isRunning ? 'is-running' : 'is-stopped'}"><span class="admin-track-dot"></span>${isRunning ? 'Running' : 'Stopped'}</span><span class="admin-interval-pill" title="Tracking time frame">⏱ ${intervalLabel}</span>`;
   card.innerHTML = `
     <div class="admin-user-head">
       <div class="admin-user-ident">
         <span class="profile-avatar-dot" style="background:${escapeHtml(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</span>
         <div style="min-width:0">
           <div class="admin-user-name">${escapeHtml(u.name)}${codeBadge}${statusPill}</div>
-          <div class="tiny-meta">${u.contact ? escapeHtml(u.contact) : `${u.pointCount} fixes • ${u.pinCount} pins`}</div>
+          <div class="tiny-meta">${u.contact ? `${escapeHtml(u.contact)} • ` : ''}${u.pointCount} fixes • ${u.pinCount} pins • ${userLayerLabel} • ${userAlertsLabel}</div>
         </div>
       </div>
       <div class="segment-actions">
+        <button class="mini-btn" type="button" data-manage-user="${escapeHtml(u.id)}" title="Open user Tracker Settings">⚙ Settings</button>
         <button class="mini-btn ${isRunning ? 'mini-btn-stop' : 'mini-btn-start'}" type="button" data-toggle-track="${escapeHtml(u.id)}" title="${isRunning ? 'Stop tracking for this user' : 'Start tracking for this user'}">${isRunning ? '⏹ Stop' : '▶ Start'}</button>
         ${latest ? `<a class="mini-btn" href="${googleMapsUrl(latest.lat, latest.lng)}" target="_blank" rel="noopener" style="text-decoration:none;">Maps ↗</a>` : ''}
         <button class="mini-btn mini-btn-danger" type="button" data-del-user="${escapeHtml(u.id)}" title="Delete user and all their history">✕</button>
@@ -415,6 +471,10 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
 
   const link = card.querySelector('a');
   if (link) link.addEventListener('click', (e) => e.stopPropagation());
+  card.querySelector('[data-manage-user]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openAdminUserManageModal(u.id);
+  });
   card.querySelector('[data-toggle-track]')?.addEventListener('click', (e) => {
     e.stopPropagation();
     toggleAdminUserTracking(u.id, u.name, !isRunning);
@@ -511,9 +571,10 @@ async function selectUser(userId) {
   state.hasFittedSelectedUser = false;
   state.lastUsersSignature = '';
   state.lastTimelineSignature = '';
+  el('adminSidebar')?.classList.add('has-selected-user');
   renderUsersList();
   renderAllUsersMarkers();
-  await loadSelectedUserTimeline(true);
+  await loadSelectedUserTimeline(state.adminSettings?.autoFitOnSelect !== false);
 }
 
 async function loadSelectedUserTimeline(shouldFit = false) {
@@ -568,6 +629,13 @@ async function loadSelectedUserTimeline(shouldFit = false) {
       : data.user
         ? data.user.trackingActive !== false
         : state.ephemeralUsersMap.get(uid)?.trackingActive !== false;
+  const userMeta = data.user || state.users.find((x) => x.id === uid) || state.ephemeralUsersMap.get(uid) || null;
+  const uidCode = userMeta?.userCode || uid;
+  const userIntervalSec =
+    Number.isFinite(Number(userMeta?.trackIntervalSec)) && Number(userMeta.trackIntervalSec) >= 1
+      ? Math.round(Number(userMeta.trackIntervalSec))
+      : 5;
+  el('adminSidebar')?.classList.add('has-selected-user');
   el('adminActiveUserLabel').textContent = userName;
   el('adminTimelineTitle').textContent = `${userName}'s Timeline`;
   el('adminTimelineMeta').textContent = `${mergedPoints.length} fixes • ${data.date === 'all' ? 'All Days' : data.date}`;
@@ -575,8 +643,37 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   if (headerToggleBtn) {
     headerToggleBtn.classList.remove('hidden', 'mini-btn-stop', 'mini-btn-start');
     headerToggleBtn.classList.add(userRunning ? 'mini-btn-stop' : 'mini-btn-start');
-    headerToggleBtn.textContent = userRunning ? '⏹ Stop Tracking' : '▶ Start Tracking';
+    headerToggleBtn.textContent = userRunning ? '⏹ Stop' : '▶ Start';
     headerToggleBtn.title = userRunning ? `Stop tracking for ${userName}` : `Start tracking for ${userName}`;
+  }
+  el('btnAdminManageSelectedUser')?.classList.remove('hidden');
+  if (el('adminUserDetailsBar')) {
+    el('adminUserDetailsBar').classList.remove('hidden');
+    if (el('adminDetailCode')) el('adminDetailCode').textContent = uidCode;
+    if (el('adminDetailInterval')) {
+      el('adminDetailInterval').textContent =
+        userIntervalSec >= 60 && userIntervalSec % 60 === 0
+          ? `${userIntervalSec / 60} min (${userIntervalSec}s)`
+          : `${userIntervalSec}s interval`;
+    }
+    const layerNames = {
+      google_streets: 'Google Maps',
+      google_hybrid: 'Google Hybrid',
+      google_satellite: 'Google Satellite',
+      google_terrain: 'Google Terrain',
+      osm: 'OpenStreetMap',
+    };
+    if (el('adminDetailMapLayer')) {
+      el('adminDetailMapLayer').textContent = layerNames[userMeta?.settings?.mapLayer] || 'Google Maps';
+    }
+    if (el('adminDetailAlerts')) {
+      el('adminDetailAlerts').textContent = userMeta?.settings?.toastsEnabled === false ? 'Off' : 'On';
+    }
+    if (el('adminDetailContact')) el('adminDetailContact').textContent = userMeta?.contact || 'No contact set';
+    if (el('adminDetailUpdated')) {
+      const ts = userMeta?.latestPoint?.timestamp || userMeta?.updatedAt || '';
+      el('adminDetailUpdated').textContent = ts ? formatTime(ts) : '—';
+    }
   }
   if (el('adminStatPoints')) el('adminStatPoints').textContent = String(mergedPoints.length);
   if (el('adminStatPins')) el('adminStatPins').textContent = String(mergedPins.length);
@@ -1057,10 +1154,13 @@ function clearSelectedUser() {
     state.map?.removeLayer(state.selectedPointMarker);
     state.selectedPointMarker = null;
   }
+  el('adminSidebar')?.classList.remove('has-selected-user');
   el('adminActiveUserLabel').textContent = 'All Users';
   el('adminTimelineTitle').textContent = 'Select a User Timeline';
   el('adminTimelineMeta').textContent = '—';
   el('btnAdminToggleSelectedTrack')?.classList.add('hidden');
+  el('btnAdminManageSelectedUser')?.classList.add('hidden');
+  el('adminUserDetailsBar')?.classList.add('hidden');
   if (el('adminStatPoints')) el('adminStatPoints').textContent = '0';
   if (el('adminStatPins')) el('adminStatPins').textContent = '0';
   if (el('adminStatDistance')) el('adminStatDistance').textContent = '0 m';
@@ -1180,6 +1280,14 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!el('adminUserManageModal')?.classList.contains('hidden')) {
+      el('adminUserManageModal')?.classList.add('hidden');
+      return;
+    }
+    if (!el('adminSettingsModal')?.classList.contains('hidden')) {
+      el('adminSettingsModal')?.classList.add('hidden');
+      return;
+    }
     if (el('adminMenuDropdown')?.classList.contains('is-open')) setAdminMenuOpen(false);
     else if (state.fullViewMode) closeAdminFullView();
     else if (state.selectedPointId || state.selectedPinId) clearAdminAllSelections();
@@ -1192,6 +1300,334 @@ function bindEvents() {
     }
   });
   el('btnAdminLogout').addEventListener('click', logoutAdmin);
+
+  const syncAdminSettingsThemeLabel = () => {
+    const btn = el('btnAdminSettingsTheme');
+    if (!btn) return;
+    btn.textContent = state.theme === 'dark' ? '☀ Switch to Light' : '🌙 Switch to Dark';
+  };
+
+  const openAdminSettingsModal = () => {
+    if (el('adminSettingsSessionText')) {
+      el('adminSettingsSessionText').textContent = state.authenticated ? 'Active Authenticated Session' : 'Signed out';
+    }
+    if (el('adminSettingsPollSelect')) {
+      el('adminSettingsPollSelect').value = String(state.adminSettings?.pollMs || 5000);
+    }
+    if (el('adminSettingsMapLayer')) {
+      el('adminSettingsMapLayer').value =
+        el('adminLayerSelect')?.value || state.adminSettings?.mapLayer || 'google_streets';
+    }
+    if (el('adminSettingsAutoFitToggle')) {
+      el('adminSettingsAutoFitToggle').checked = state.adminSettings?.autoFitOnSelect !== false;
+    }
+    syncAdminSettingsThemeLabel();
+    el('adminSettingsModal')?.classList.remove('hidden');
+  };
+
+  const closeAdminSettingsModal = () => {
+    el('adminSettingsModal')?.classList.add('hidden');
+  };
+
+  el('btnAdminSettings')?.addEventListener('click', openAdminSettingsModal);
+  el('btnCloseAdminSettings')?.addEventListener('click', closeAdminSettingsModal);
+  el('btnSaveAdminSettings')?.addEventListener('click', () => {
+    closeAdminSettingsModal();
+    showAdminToast('Console settings saved.');
+  });
+  el('adminSettingsModal')?.addEventListener('click', (e) => {
+    if (e.target === el('adminSettingsModal')) closeAdminSettingsModal();
+  });
+  el('btnAdminSettingsLogout')?.addEventListener('click', () => {
+    closeAdminSettingsModal();
+    logoutAdmin();
+  });
+  el('adminSettingsPollSelect')?.addEventListener('change', (e) => {
+    const ms = Number(e.target.value) || 5000;
+    state.adminSettings.pollMs = ms;
+    saveAdminSettings();
+    scheduleAdminPollTimer();
+    showAdminToast(`Refresh interval set to ${Math.round(ms / 1000)}s.`);
+  });
+  el('adminSettingsMapLayer')?.addEventListener('change', (e) => {
+    state.adminSettings.mapLayer = e.target.value;
+    saveAdminSettings();
+    const sel = el('adminLayerSelect');
+    if (sel) {
+      sel.value = e.target.value;
+      sel.dispatchEvent(new Event('change'));
+    }
+  });
+  el('adminSettingsAutoFitToggle')?.addEventListener('change', (e) => {
+    state.adminSettings.autoFitOnSelect = Boolean(e.target.checked);
+    saveAdminSettings();
+  });
+  el('btnAdminSettingsTheme')?.addEventListener('click', () => {
+    el('adminThemeToggle')?.click();
+    syncAdminSettingsThemeLabel();
+  });
+  el('btnAdminSettingsResetLayout')?.addEventListener('click', () => {
+    state.layoutDesigner?.resetLayout();
+    closeAdminSettingsModal();
+    showAdminToast('Layout reset to default.');
+  });
+
+  const renderAdminManageStatusButtons = () => {
+    const running = state.managedUserRunning !== false;
+    el('btnAdminManageStatusRun')?.classList.toggle('is-active-running', running);
+    el('btnAdminManageStatusStop')?.classList.toggle('is-active-stopped', !running);
+  };
+
+  const formatAdminIntervalCaption = (sec) => {
+    if (sec >= 60 && sec % 60 === 0) {
+      const mins = sec / 60;
+      return `Tracking GPS every ${mins} minute${mins === 1 ? '' : 's'} (${sec}s)`;
+    }
+    if (sec > 60) {
+      const mins = Math.floor(sec / 60);
+      const rem = sec % 60;
+      return `Tracking GPS every ${mins}m ${rem}s (${sec}s)`;
+    }
+    return `Tracking GPS every ${sec} second${sec === 1 ? '' : 's'}`;
+  };
+
+  const getAdminCustomSecondsFromUI = () => {
+    const val = Number(el('adminManageCustomSec')?.value);
+    const unit = el('adminManageCustomUnit')?.value || 'sec';
+    if (!Number.isFinite(val) || val < 1) return null;
+    if (unit === 'min') {
+      if (val > 1440) return null;
+      return Math.round(val * 60);
+    }
+    if (val > 3600) return null;
+    return Math.round(val);
+  };
+
+  const renderAdminManageIntervalUI = (forceCustom = false) => {
+    const sec = Math.max(1, Math.min(86400, Math.round(Number(state.managedUserIntervalSec || 5))));
+    const presets = [1, 5, 10, 30];
+    const isPreset = presets.includes(sec);
+    el('adminManageIntervalPills')?.querySelectorAll('.interval-pill').forEach((btn) => {
+      const val = Number(btn.getAttribute('data-admin-interval'));
+      const isCustom = btn.getAttribute('data-admin-interval-custom') === 'true';
+      btn.classList.toggle('is-active', isCustom ? (forceCustom || !isPreset) : (!forceCustom && val === sec));
+    });
+    el('adminManageCustomIntervalWrap')?.classList.toggle('hidden', !(forceCustom || !isPreset));
+    const unitSel = el('adminManageCustomUnit');
+    const valInput = el('adminManageCustomSec');
+    const useMinutes = sec >= 60 && sec % 60 === 0;
+    if (unitSel) unitSel.value = useMinutes ? 'min' : 'sec';
+    if (valInput) {
+      valInput.max = useMinutes ? '1440' : '3600';
+      valInput.value = String(useMinutes ? sec / 60 : sec);
+    }
+    if (el('adminManageIntervalCaption')) {
+      el('adminManageIntervalCaption').textContent = formatAdminIntervalCaption(sec);
+    }
+  };
+
+  window.openAdminUserManageModal = (userId) => {
+    const u = state.users.find((x) => x.id === userId) || state.selectedUserTimeline?.user || state.ephemeralUsersMap.get(userId);
+    if (!u) return;
+    state.managedUserId = u.id;
+    state.managedUserRunning = u.trackingActive !== false;
+    state.managedUserIntervalSec =
+      Number.isFinite(Number(u.trackIntervalSec)) && Number(u.trackIntervalSec) >= 1
+        ? Math.round(Number(u.trackIntervalSec))
+        : 5;
+
+    const initial = (u.name || 'U').trim()[0].toUpperCase();
+    const dot = el('adminManageAvatarDot');
+    if (dot) {
+      dot.textContent = initial;
+      dot.style.background = u.avatarColor || '#2563eb';
+    }
+    if (el('adminManageHeaderTitle')) el('adminManageHeaderTitle').textContent = u.name || 'User Profile';
+    if (el('adminManageHeaderSub')) {
+      el('adminManageHeaderSub').textContent = u.userCode ? `${u.userCode} • ${u.id}` : u.id;
+    }
+    if (el('adminManageUserCode')) el('adminManageUserCode').textContent = u.userCode || '—';
+    if (el('adminManageUserId')) el('adminManageUserId').textContent = u.id;
+    if (el('adminManageUserCreated')) {
+      el('adminManageUserCreated').textContent = u.createdAt ? new Date(u.createdAt).toLocaleString() : '—';
+    }
+    if (el('adminManageUserUpdated')) {
+      const ts = u.updatedAt || u.latestPoint?.timestamp;
+      el('adminManageUserUpdated').textContent = ts ? new Date(ts).toLocaleString() : '—';
+    }
+    if (el('adminManageUserStats')) {
+      el('adminManageUserStats').textContent = `${u.pointCount || 0} fixes • ${u.pinCount || 0} pins • ${formatDistance(u.totalDistanceMeters || 0)}`;
+    }
+    if (el('adminManageUserCoords')) {
+      el('adminManageUserCoords').textContent = u.latestPoint
+        ? `${u.latestPoint.lat.toFixed(5)}, ${u.latestPoint.lng.toFixed(5)}${u.latestPoint.address ? ` • ${u.latestPoint.address}` : ''}`
+        : 'No fixes yet';
+    }
+    if (el('adminManageUserName')) el('adminManageUserName').value = u.name || '';
+    if (el('adminManageUserContact')) el('adminManageUserContact').value = u.contact || '';
+    el('adminManageProfileEditBox')?.classList.add('hidden');
+    if (el('adminManageUserMapLayer')) el('adminManageUserMapLayer').value = u.settings?.mapLayer || 'google_streets';
+    if (el('adminManageUserTheme')) el('adminManageUserTheme').value = u.settings?.theme || '';
+    if (el('adminManageUserToasts')) el('adminManageUserToasts').checked = u.settings?.toastsEnabled !== false;
+
+    renderAdminManageStatusButtons();
+    renderAdminManageIntervalUI(false);
+    el('adminUserManageModal')?.classList.remove('hidden');
+  };
+
+  const closeAdminUserManageModal = () => {
+    el('adminUserManageModal')?.classList.add('hidden');
+  };
+
+  const saveAdminManagedUser = async ({ keepOpen = false } = {}) => {
+    const uid = state.managedUserId;
+    if (!uid) return;
+    const name = el('adminManageUserName')?.value.trim() || '';
+    if (name.length < 3) {
+      el('adminManageProfileEditBox')?.classList.remove('hidden');
+      showAdminToast('User profile name must be at least 3 characters.');
+      el('adminManageUserName')?.focus();
+      return;
+    }
+    const contact = el('adminManageUserContact')?.value.trim() || '';
+    const customWrapOpen = !el('adminManageCustomIntervalWrap')?.classList.contains('hidden');
+    const customSecVal = getAdminCustomSecondsFromUI();
+    const trackIntervalSec = customWrapOpen && customSecVal
+      ? customSecVal
+      : state.managedUserIntervalSec;
+    const settingsPayload = {
+      mapLayer: el('adminManageUserMapLayer')?.value || 'google_streets',
+      toastsEnabled: el('adminManageUserToasts')?.checked !== false,
+    };
+    const themeVal = el('adminManageUserTheme')?.value || '';
+    if (themeVal) settingsPayload.theme = themeVal;
+
+    const btn = el('btnSaveAdminManageUser');
+    if (btn && !keepOpen) {
+      btn.disabled = true;
+      btn.textContent = 'Saving…';
+    }
+    try {
+      const resp = await fetch(`/api/admin/users/${encodeURIComponent(uid)}`, {
+        method: 'PATCH',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          name,
+          contact,
+          trackingActive: state.managedUserRunning,
+          trackIntervalSec,
+          settings: settingsPayload,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        showAdminToast(data.error || 'Could not update user settings.');
+        return;
+      }
+      state.managedUserIntervalSec = trackIntervalSec;
+      state.ephemeralTrackOverrides.set(uid, state.managedUserRunning);
+      state.lastUsersSignature = '';
+      state.lastTimelineSignature = '';
+      if (el('adminManageHeaderTitle')) el('adminManageHeaderTitle').textContent = name;
+      if (!keepOpen) closeAdminUserManageModal();
+      await fetchUsers();
+      if (state.selectedUserId === uid) await loadSelectedUserTimeline(false);
+      const timeLabel = trackIntervalSec >= 60 && trackIntervalSec % 60 === 0 ? `${trackIntervalSec / 60}m` : `${trackIntervalSec}s`;
+      showAdminToast(`Updated ${name}: ${state.managedUserRunning ? 'Running' : 'Stopped'} • ${timeLabel}`);
+    } catch {
+      showAdminToast('Failed to save user settings.');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Save & Done';
+      }
+    }
+  };
+
+  el('btnAdminToggleProfileEdit')?.addEventListener('click', () => {
+    const box = el('adminManageProfileEditBox');
+    if (!box) return;
+    box.classList.toggle('hidden');
+    if (!box.classList.contains('hidden')) el('adminManageUserName')?.focus();
+  });
+  el('btnCloseAdminManageUser')?.addEventListener('click', closeAdminUserManageModal);
+  el('btnCancelAdminManageUser')?.addEventListener('click', closeAdminUserManageModal);
+  el('adminUserManageModal')?.addEventListener('click', (e) => {
+    if (e.target === el('adminUserManageModal')) closeAdminUserManageModal();
+  });
+  el('btnAdminManageSelectedUser')?.addEventListener('click', () => {
+    if (state.selectedUserId) openAdminUserManageModal(state.selectedUserId);
+  });
+  el('btnAdminManageStatusRun')?.addEventListener('click', () => {
+    state.managedUserRunning = true;
+    renderAdminManageStatusButtons();
+  });
+  el('btnAdminManageStatusStop')?.addEventListener('click', () => {
+    state.managedUserRunning = false;
+    renderAdminManageStatusButtons();
+  });
+  el('adminManageIntervalPills')?.querySelectorAll('.interval-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('data-admin-interval-custom') === 'true') {
+        renderAdminManageIntervalUI(true);
+        el('adminManageCustomSec')?.focus();
+        return;
+      }
+      const sec = Number(btn.getAttribute('data-admin-interval'));
+      if (Number.isFinite(sec) && sec >= 1) {
+        state.managedUserIntervalSec = sec;
+        renderAdminManageIntervalUI(false);
+      }
+    });
+  });
+  el('adminManageCustomUnit')?.addEventListener('change', (e) => {
+    const inp = el('adminManageCustomSec');
+    if (inp) inp.max = e.target.value === 'min' ? '1440' : '3600';
+    const sec = getAdminCustomSecondsFromUI();
+    if (sec) {
+      state.managedUserIntervalSec = sec;
+      if (el('adminManageIntervalCaption')) el('adminManageIntervalCaption').textContent = formatAdminIntervalCaption(sec);
+    }
+  });
+  el('adminManageCustomSec')?.addEventListener('input', () => {
+    const sec = getAdminCustomSecondsFromUI();
+    if (sec) {
+      state.managedUserIntervalSec = sec;
+      if (el('adminManageIntervalCaption')) {
+        el('adminManageIntervalCaption').textContent = formatAdminIntervalCaption(sec);
+      }
+    }
+  });
+  el('btnAdminApplyCustomInterval')?.addEventListener('click', async () => {
+    const sec = getAdminCustomSecondsFromUI();
+    if (!sec) {
+      const unit = el('adminManageCustomUnit')?.value || 'sec';
+      showAdminToast(unit === 'min' ? 'Enter between 1 and 1440 minutes.' : 'Enter between 1 and 3600 seconds.');
+      return;
+    }
+    state.managedUserIntervalSec = sec;
+    renderAdminManageIntervalUI(false);
+    await saveAdminManagedUser({ keepOpen: true });
+  });
+  el('adminManageCustomSec')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') el('btnAdminApplyCustomInterval')?.click();
+  });
+  el('btnAdminResetUserLayout')?.addEventListener('click', async () => {
+    const uid = state.managedUserId;
+    if (!uid) return;
+    try {
+      const resp = await fetch('/api/layout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope: 'tracker', userId: uid, layout: {} }),
+      });
+      if (resp.ok) showAdminToast('User layout reset to default.');
+      else showAdminToast('Could not reset user layout.');
+    } catch {
+      showAdminToast('Failed to reset user layout.');
+    }
+  });
+  el('btnSaveAdminManageUser')?.addEventListener('click', () => saveAdminManagedUser({ keepOpen: false }));
 
   el('btnAdminLoginSubmit').addEventListener('click', submitAdminLogin);
   el('btnToggleAdminPwd')?.addEventListener('click', () => {
@@ -1218,7 +1654,11 @@ function bindEvents() {
   });
 
   el('adminLayerSelect').addEventListener('change', (e) => {
-    const p = TILE_PROVIDERS[e.target.value] || TILE_PROVIDERS.google_streets;
+    const layerKey = e.target.value;
+    state.adminSettings.mapLayer = layerKey;
+    saveAdminSettings();
+    if (el('adminSettingsMapLayer')) el('adminSettingsMapLayer').value = layerKey;
+    const p = TILE_PROVIDERS[layerKey] || TILE_PROVIDERS.google_streets;
     if (state.tileLayer) state.map.removeLayer(state.tileLayer);
     state.tileLayer = L.tileLayer(p.url, {
       maxZoom: 20,
@@ -1417,14 +1857,19 @@ async function exportAdminTimeline(format) {
   }
 }
 
-async function startAdminPolling() {
-  await fetchUsers();
+function scheduleAdminPollTimer() {
   if (state.pollTimer) clearInterval(state.pollTimer);
+  const pollMs = state.adminSettings?.pollMs || 5000;
   state.pollTimer = setInterval(async () => {
     if (document.visibilityState !== 'visible') return;
     await fetchUsers();
     if (state.selectedUserId) await loadSelectedUserTimeline(false);
-  }, 5000);
+  }, pollMs);
+}
+
+async function startAdminPolling() {
+  await fetchUsers();
+  scheduleAdminPollTimer();
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1435,6 +1880,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 (async function boot() {
+  if (state.adminSettings?.mapLayer && el('adminLayerSelect')) {
+    el('adminLayerSelect').value = state.adminSettings.mapLayer;
+  }
   initMap();
   bindEvents();
   const valid = await verifyExistingSession();

@@ -8,8 +8,8 @@
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/styles.css" />
-  <link rel="stylesheet" href="/landing.css" />
+  <link rel="stylesheet" href="/styles.css?v=41" />
+  <link rel="stylesheet" href="/landing.css?v=41" />
   <script>
     try {
       var raw = sessionStorage.getItem('geotimeline_profile') || localStorage.getItem('geotimeline_profile');
@@ -67,7 +67,6 @@
         <a class="btn btn-sm btn-ghost" href="#features">Features</a>
         <a class="btn btn-sm btn-ghost" href="#how-it-works">How It Works</a>
         <a class="btn btn-sm btn-ghost" href="#help">Help</a>
-        <button class="btn btn-sm btn-ghost" id="btnLandingLayout" type="button" aria-pressed="false" title="Customize landing page layout">⊞ Customize</button>
         <button class="btn btn-sm btn-ghost" id="btnNavRestoreId" type="button">Login with ID</button>
         <button class="btn btn-sm btn-install btn-install-highlight" id="landingInstallBtn" type="button">
           <span class="install-arrow" aria-hidden="true">⬇</span>
@@ -97,7 +96,7 @@
         </p>
 
         <div class="hero-metrics-pills">
-          <span class="metric-pill">⚡ 2s Live Fix Sync</span>
+          <span class="metric-pill">⏱ 1s / 5s / 10s / 30s &amp; Custom Time Frame</span>
           <span class="metric-pill">🎨 Custom Drag &amp; Dock Layout</span>
           <span class="metric-pill">🆔 Unique ID Account Login</span>
           <span class="metric-pill">📊 Excel, CSV, JSON, GPX, KML</span>
@@ -170,10 +169,10 @@
     <!-- 3D Feature Cards -->
     <section class="features-grid" id="features" data-layout-item="features" data-layout-label="Feature Cards">
       <article class="feature-3d-card">
-        <div class="feature-icon">🛰️</div>
-        <h3>Zero-Prompt Auto Tracking</h3>
-        <p>Automatically logs every shift in latitude and longitude with high-accuracy filtering and background sync
-          resilience.</p>
+        <div class="feature-icon">⏱️</div>
+        <h3>Custom Tracking Time Frames</h3>
+        <p>Choose <strong>1s, 5s, 10s, 30s</strong>, or enter any custom second interval in Settings to balance
+          real-time GPS precision with all-day battery life.</p>
       </article>
       <article class="feature-3d-card">
         <div class="feature-icon">🆔</div>
@@ -209,8 +208,12 @@
         </div>
         <div class="info-highlights-grid">
           <div class="info-pill-box">
+            <strong>1s–30s+ Custom Time Frames</strong>
+            <span>Switch between 1s live trail capture, 5s/10s/30s balanced tracking, or custom seconds anytime.</span>
+          </div>
+          <div class="info-pill-box">
             <strong>Custom Drag &amp; Dock Layout</strong>
-            <span>Drag cards anywhere, dock panels Left/Right/Top/Bottom, and save your own workspace layout.</span>
+            <span>Drag cards anywhere in the Tracker, dock Left/Right/Top/Bottom, and save your own layout.</span>
           </div>
           <div class="info-pill-box">
             <strong>3D Animated Map Pins</strong>
@@ -292,10 +295,10 @@
             directly on future visits. Only new or reset users see this welcome page.</p>
         </article>
         <article class="help-card">
-          <h4>🎨 How do I design my own layout?</h4>
-          <p>Click <strong>⊞ Customize / Layout</strong> in the header on Home, Live Tracker, or Console to drag widgets
-            anywhere, dock the sidebar Left/Right/Top/Bottom, reposition map buttons, or hide/show cards. Your layout
-            saves automatically.</p>
+          <h4>⏱️ How do I customize tracking time frames &amp; layout?</h4>
+          <p>Inside Live Tracker, open <strong>⚙ Settings</strong> from the header menu to pick <strong>1s, 5s, 10s,
+              30s</strong>, or any custom second interval. Use <strong>⊞ Layout</strong> to drag and dock workspace
+            cards anywhere.</p>
         </article>
       </div>
     </section>
@@ -491,7 +494,7 @@
     <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
   </div>
 
-  <script type="module" src="/landing.js"></script>
+  <script type="module" src="/landing.js?v=41"></script>
 </body>
 
 </html>

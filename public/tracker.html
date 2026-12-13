@@ -16,7 +16,7 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=41" />
 </head>
 <body>
   <div class="app-shell">
@@ -78,27 +78,47 @@
         <button type="button" class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
       </div>
 
-      <!-- Theme, Profile, Install App & Export Actions -->
-      <div class="menu-actions">
+      <!-- Theme, Profile, Settings, Install App & Export Actions -->
+      <div class="menu-actions tracker-menu-wrap">
         <button class="btn btn-sm btn-profile" id="btnProfile" title="Create or edit your profile">
           <span class="profile-avatar-dot is-two-char" id="profileAvatarDot">BA</span>
           <span id="profileNameChip">Profile</span>
         </button>
-        <button class="btn btn-sm btn-install btn-install-highlight" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
-          <span class="install-arrow" aria-hidden="true">⬇</span>
-          <span>App</span>
+
+        <button
+          type="button"
+          class="admin-menu-toggle tracker-menu-toggle"
+          id="trackerMenuToggle"
+          aria-label="Open header menu"
+          aria-expanded="false"
+          aria-controls="trackerMenuDropdown"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
         </button>
-        <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerLayout" title="Customize your workspace layout" aria-pressed="false">⊞ Layout</button>
-        <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
-        <div class="dropdown">
-          <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
-          <div class="dropdown-menu" id="exportDropdown">
-            <button type="button" data-export="excel">Export Excel (.xls)</button>
-            <button type="button" data-export="csv">Export CSV (.csv)</button>
-            <button type="button" data-export="json">Export JSON (.json)</button>
-            <button type="button" data-export="geojson">Export GeoJSON</button>
-            <button type="button" data-export="gpx">Export GPX (.gpx)</button>
-            <button type="button" data-export="kml">Export KML (.kml)</button>
+
+        <div class="tracker-menu-dropdown" id="trackerMenuDropdown">
+          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerSettings" title="Workspace &amp; Battery Settings">⚙ Settings</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerLayout" title="Customize your workspace layout" aria-pressed="false">⊞ Layout</button>
+          <button class="btn btn-sm btn-install btn-install-highlight" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
+            <span class="install-arrow" aria-hidden="true">⬇</span>
+            <span>App</span>
+          </button>
+          <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
+          <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+            <div class="dropdown-menu" id="exportDropdown">
+              <button type="button" data-export="excel">Export Excel (.xls)</button>
+              <button type="button" data-export="csv">Export CSV (.csv)</button>
+              <button type="button" data-export="json">Export JSON (.json)</button>
+              <button type="button" data-export="geojson">Export GeoJSON</button>
+              <button type="button" data-export="gpx">Export GPX (.gpx)</button>
+              <button type="button" data-export="kml">Export KML (.kml)</button>
+            </div>
           </div>
         </div>
       </div>
@@ -388,6 +408,7 @@
         <div class="modal-actions modal-actions-split">
           <button type="button" class="btn-secret-a" id="btnProfileAdminA" aria-label="BA">BA</button>
           <button type="button" class="btn btn-ghost hidden" id="btnSwitchNewProfile">+ New User</button>
+          <button type="button" class="btn-settings-accent hidden" id="btnEditProfileMode">✏ Edit</button>
           <button class="btn btn-ghost hidden" id="btnCancelProfileModal">Close</button>
           <button class="btn btn-primary" id="btnSaveProfileModal">Save Profile</button>
         </div>
@@ -457,6 +478,63 @@
     </div>
   </div>
 
+  <!-- User Settings Modal -->
+  <div class="modal-backdrop hidden" id="trackerSettingsModal">
+    <div class="modal" style="width:400px;">
+      <div class="settings-modal-head">
+        <h3>⚙ Tracker Settings</h3>
+        <button type="button" class="layout-studio-close" id="btnCloseTrackerSettings" aria-label="Close settings">✕</button>
+      </div>
+      <div class="settings-account-card">
+        <div>
+          <strong class="settings-profile-name" id="settingsUserName">Guest Profile</strong>
+          <span class="tiny-meta" id="settingsUserIdText" style="display:block;font-family:var(--mono);">—</span>
+        </div>
+        <button type="button" class="btn-settings-accent" id="btnSettingsEditProfile">Profile</button>
+      </div>
+      <div class="modal-field">
+        <span>Tracking Time Frame (GPS Interval)</span>
+        <div class="interval-pills-row" id="settingsIntervalPills">
+          <button type="button" class="interval-pill" data-interval-sec="1">1s</button>
+          <button type="button" class="interval-pill is-active" data-interval-sec="5">5s</button>
+          <button type="button" class="interval-pill" data-interval-sec="10">10s</button>
+          <button type="button" class="interval-pill" data-interval-sec="30">30s</button>
+          <button type="button" class="interval-pill" data-interval-custom="true">Custom</button>
+        </div>
+        <div class="interval-custom-row hidden" id="settingsCustomIntervalWrap">
+          <input type="number" id="settingsCustomIntervalInput" min="1" max="3600" value="5" placeholder="Value" />
+          <select id="settingsCustomIntervalUnit" aria-label="Time frame unit">
+            <option value="sec">sec</option>
+            <option value="min">min</option>
+          </select>
+          <button type="button" class="btn-settings-accent" id="btnApplyCustomInterval">Apply</button>
+        </div>
+        <span class="tiny-meta" id="settingsIntervalCaption">Tracking GPS every 5 seconds</span>
+      </div>
+      <label class="modal-field">
+        <span>Default Map Layer</span>
+        <select id="settingsMapLayerSelect">
+          <option value="google_streets">Google Maps</option>
+          <option value="google_hybrid">Google Hybrid</option>
+          <option value="google_satellite">Google Satellite</option>
+          <option value="google_terrain">Google Terrain</option>
+          <option value="osm">OpenStreetMap</option>
+        </select>
+      </label>
+      <label class="settings-toggle-row">
+        <span>Popup Notifications</span>
+        <input type="checkbox" id="settingsToastsToggle" checked />
+      </label>
+      <div class="settings-quick-actions">
+        <button type="button" class="btn btn-sm btn-ghost" id="btnSettingsThemeToggle">☀ Switch Theme</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnSettingsResetLayout">↺ Reset Layout</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="btnSaveTrackerSettings">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Install App Instructions Modal (Fallback for browsers without native prompt) -->
   <div class="modal-backdrop hidden" id="installHelpModal">
     <div class="modal">
@@ -508,6 +586,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=41"></script>
 </body>
 </html>

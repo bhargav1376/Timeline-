@@ -403,7 +403,10 @@ function createAppHandler(options = {}) {
         contact: entry.contact || '',
         avatarColor: entry.avatarColor || '#2563eb',
         trackingActive: storage.isUserTrackingActive(entry.id),
+        trackIntervalSec: storage.normalizeTrackIntervalSec(entry.trackIntervalSec, 5),
+        settings: entry.settings && typeof entry.settings === 'object' ? entry.settings : {},
         createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt || entry.createdAt,
         pointCount: sortedPts.length,
         pinCount: entry.pins.length,
         totalDistanceMeters: summary.totalDistanceMeters,
@@ -603,9 +606,25 @@ function createAppHandler(options = {}) {
 
         if (req.method === 'GET' && pathname === '/api/tracking') {
           const userId = reqUrl.searchParams.get('userId') || '';
+          const state = storage.getUserTrackingState(userId);
           await sendApi(200, {
             userId,
-            active: storage.isUserTrackingActive(userId),
+            active: state.active,
+            trackIntervalSec: state.trackIntervalSec,
+            settings: state.settings,
+            user: state.user
+              ? {
+                  id: state.user.id,
+                  userCode: state.user.userCode,
+                  name: state.user.name,
+                  contact: state.user.contact || '',
+                  avatarColor: state.user.avatarColor || '#2563eb',
+                  trackingActive: state.active,
+                  trackIntervalSec: state.trackIntervalSec,
+                  settings: state.settings,
+                  updatedAt: state.user.updatedAt,
+                }
+              : null,
             persistent: storage.isPersistentMode(),
           });
           return;
@@ -620,7 +639,39 @@ function createAppHandler(options = {}) {
           }
           const next = body.active !== undefined ? Boolean(body.active) : !storage.isUserTrackingActive(userId);
           const active = storage.setUserTrackingActive(userId, next);
-          await sendApi(200, { userId, active });
+          if (body.trackIntervalSec !== undefined) {
+            storage.updateUserSettings(userId, { trackIntervalSec: body.trackIntervalSec });
+          }
+          const st = storage.getUserTrackingState(userId);
+          await sendApi(200, {
+            userId,
+            active,
+            trackIntervalSec: st.trackIntervalSec,
+            settings: st.settings,
+          });
+          return;
+        }
+
+        if ((req.method === 'POST' || req.method === 'PATCH') && pathname.startsWith('/api/users/') && pathname.endsWith('/settings')) {
+          const rawId = pathname.slice('/api/users/'.length, -'/settings'.length);
+          const userId = decodeURIComponent(rawId);
+          const existingUser = userId ? storage.findUserByIdentifier(userId) : null;
+          if (!existingUser) {
+            await sendApi(404, { error: 'User not found.' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const updated = storage.updateUserSettings(existingUser.id, {
+            trackIntervalSec: body.trackIntervalSec,
+            settings: body.settings,
+            trackingActive: body.trackingActive,
+          });
+          await sendApi(200, {
+            user: updated,
+            trackIntervalSec: updated.trackIntervalSec,
+            settings: updated.settings,
+            persistent: storage.isPersistentMode(),
+          });
           return;
         }
 
@@ -692,6 +743,8 @@ function createAppHandler(options = {}) {
             contact: body.contact,
             avatarColor: body.avatarColor,
             trackingActive: body.trackingActive,
+            trackIntervalSec: body.trackIntervalSec,
+            settings: body.settings,
           });
           if (isLoopbackRequest(req)) {
             storage.setHostUserId(user.id);
@@ -775,7 +828,50 @@ function createAppHandler(options = {}) {
           const body = await readJsonBody(req);
           const next = body.active !== undefined ? Boolean(body.active) : !storage.isUserTrackingActive(userId);
           const active = storage.setUserTrackingActive(userId, next);
-          await sendApi(200, { userId, active });
+          if (body.trackIntervalSec !== undefined) {
+            storage.updateUserSettings(userId, { trackIntervalSec: body.trackIntervalSec });
+          }
+          const st = storage.getUserTrackingState(userId);
+          await sendApi(200, { userId, active, trackIntervalSec: st.trackIntervalSec, settings: st.settings });
+          return;
+        }
+
+        if (
+          (req.method === 'PATCH' || req.method === 'POST') &&
+          pathname.startsWith('/api/admin/users/') &&
+          (pathname.endsWith('/settings') || !pathname.slice('/api/admin/users/'.length).includes('/'))
+        ) {
+          if (!verifyAdminRequest(req)) {
+            sendJson(res, 401, { error: 'Admin authentication required.' });
+            return;
+          }
+          const suffix = pathname.endsWith('/settings') ? '/settings' : '';
+          const rawId = suffix
+            ? pathname.slice('/api/admin/users/'.length, -suffix.length)
+            : pathname.slice('/api/admin/users/'.length);
+          const userId = decodeURIComponent(rawId);
+          if (!userId) {
+            await sendApi(400, { error: 'User ID is required.' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          if (typeof body.name === 'string' && body.name.trim().length > 0 && body.name.trim().length < 3) {
+            await sendApi(400, { error: 'Profile name must be at least 3 characters.' });
+            return;
+          }
+          const updated = storage.updateUserSettings(userId, {
+            name: body.name,
+            contact: body.contact,
+            avatarColor: body.avatarColor,
+            trackingActive: body.trackingActive,
+            trackIntervalSec: body.trackIntervalSec,
+            settings: body.settings,
+          });
+          const users = buildAdminUsersList(userId);
+          await sendApi(200, {
+            user: users[0] || updated,
+            persistent: storage.isPersistentMode(),
+          });
           return;
         }
 
@@ -1253,11 +1349,15 @@ function createAppHandler(options = {}) {
           return;
         }
         const ext = path.extname(filePath).toLowerCase();
+        const isDynamicShell = ['.html', '.js', '.css'].includes(ext);
         sendCompressed(
           req,
           res,
           200,
-          { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' },
+          {
+            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+            ...(isDynamicShell ? { 'Cache-Control': 'no-cache, must-revalidate' } : {}),
+          },
           content
         );
       });

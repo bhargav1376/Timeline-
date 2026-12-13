@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geotimeline-shell-v37';
+const CACHE_NAME = 'geotimeline-shell-v41';
 const DB_NAME = 'geotimeline-bg-db';
 const STORE_NAME = 'pendingPoints';
 
@@ -11,6 +11,7 @@ const SHELL_ASSETS = [
   '/layout-designer.js',
   '/tracker',
   '/tracker.html',
+  '/admin',
   '/admin.html',
   '/styles.css',
   '/app.js',
@@ -114,7 +115,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-cache' })
       .then((resp) => {
         if (resp && resp.status === 200 && url.origin === self.location.origin) {
           const clone = resp.clone();

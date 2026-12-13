@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=41';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -72,6 +72,7 @@ const state = {
   locationPermissionState: 'unknown',
   trackingActive: true,
   lastBrowserFix: null,
+  lastFixRecordedAt: 0,
   lastGpsCallbackAt: 0,
   lastGeoLookupCoords: null,
   livePosition: null,
@@ -92,7 +93,83 @@ const state = {
   selectedProfileColor: '#2563eb',
   deferredInstallPrompt: null,
   layoutDesigner: null,
+  pollTimer: null,
+  trackerSettings: loadTrackerSettings(),
 };
+
+const TRACKER_SETTINGS_KEY = 'geotimeline_tracker_settings_v1';
+
+function loadTrackerSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('geotimeline_tracker_settings_v1') || '{}');
+    let trackIntervalSec = Number(raw.trackIntervalSec);
+    if (!Number.isFinite(trackIntervalSec) || trackIntervalSec < 1) {
+      if (raw.syncMode === 'realtime') trackIntervalSec = 3;
+      else if (raw.syncMode === 'saver') trackIntervalSec = 15;
+      else trackIntervalSec = 5;
+    }
+    trackIntervalSec = Math.min(86400, Math.max(1, Math.round(trackIntervalSec)));
+    return {
+      trackIntervalSec,
+      mapLayer: typeof raw.mapLayer === 'string' && raw.mapLayer ? raw.mapLayer : '',
+      toastsEnabled: raw.toastsEnabled !== false,
+    };
+  } catch {
+    return { trackIntervalSec: 5, mapLayer: '', toastsEnabled: true };
+  }
+}
+
+function saveTrackerSettings() {
+  try {
+    localStorage.setItem(TRACKER_SETTINGS_KEY, JSON.stringify(state.trackerSettings));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+async function saveTrackerSettingsToServer() {
+  if (!state.profile?.id) return;
+  try {
+    const resp = await fetch(`/api/users/${encodeURIComponent(state.profile.id)}/settings`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        trackIntervalSec: state.trackerSettings.trackIntervalSec || 5,
+        settings: {
+          mapLayer: state.trackerSettings.mapLayer || el('leafletLayerSelect')?.value || 'google_streets',
+          toastsEnabled: state.trackerSettings.toastsEnabled !== false,
+          theme: state.theme,
+        },
+      }),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.user) {
+        state.profile = { ...state.profile, ...data.user };
+        saveActiveTabProfile(state.profile);
+      }
+    }
+  } catch {
+    // Ignore transient network errors
+  }
+}
+
+function getTrackerPollIntervalMs() {
+  const sec = Number(state.trackerSettings?.trackIntervalSec || 5);
+  if (sec <= 3) return 3000;
+  if (sec <= 10) return 5000;
+  return Math.min(15000, Math.max(5000, sec * 1000));
+}
+
+function restartTrackerPollTimer() {
+  if (state.pollTimer) clearInterval(state.pollTimer);
+  const pollMs = getTrackerPollIntervalMs();
+  state.pollTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return;
+    syncTrackingStateFromServer().catch(() => {});
+    loadTimeline(true).catch(() => {});
+  }, pollMs);
+}
 
 const el = (id) => document.getElementById(id);
 
@@ -135,7 +212,8 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function showToast(msg) {
+function showToast(msg, options = {}) {
+  if (state.trackerSettings?.toastsEnabled === false && !options.force) return;
   const toast = el('toast');
   const msgEl = el('toastMsg');
   if (!toast || !msgEl) return;
@@ -990,11 +1068,16 @@ async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = f
     state.lastBrowserFix.lat !== pos.lat ||
     state.lastBrowserFix.lng !== pos.lng;
 
-  if (changed) {
+  const intervalMs = Math.max(1000, Number(state.trackerSettings?.trackIntervalSec || 5) * 1000);
+  const elapsedSinceRecord = Date.now() - (state.lastFixRecordedAt || 0);
+  const intervalDue = !state.lastFixRecordedAt || elapsedSinceRecord >= intervalMs - 200;
+
+  if (changed && (forceAdopt || intervalDue)) {
     if (state.livePosition?.altitude) pos.altitude = state.livePosition.altitude;
     if (state.livePosition?.address) pos.address = state.livePosition.address;
     await persistPoint({ ...pos, source: 'gps' });
     state.lastBrowserFix = pos;
+    state.lastFixRecordedAt = Date.now();
     await loadTimeline(false);
   }
 }
@@ -1030,6 +1113,8 @@ function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGa
 
 function startSilentBrowserGps() {
   if (!state.trackingActive || !navigator.geolocation || state.browserGpsActive) return;
+  const intervalSec = Math.max(1, Number(state.trackerSettings?.trackIntervalSec || 5));
+  const pollMs = Math.max(1000, intervalSec * 1000);
   state.browserGpsActive = true;
   state.watchId = navigator.geolocation.watchPosition(
     async (position) => {
@@ -1047,21 +1132,28 @@ function startSilentBrowserGps() {
         showLocationPermissionGate('denied');
       }
     },
-    { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: Math.min(3000, pollMs), timeout: 15000 }
   );
 
-  // Low-battery staleness watchdog: only polls when visible and watchPosition has been quiet >14s
+  // Active GPS cadence timer synced to the user's configured time frame (1s, 5s, 10s, 30s, or custom)
   if (!state.gpsPollTimer) {
     state.gpsPollTimer = setInterval(() => {
       if (
         document.visibilityState === 'visible' &&
         state.trackingActive &&
         state.locationPermissionState === 'granted' &&
-        Date.now() - (state.lastGpsCallbackAt || 0) > 14000
+        Date.now() - (state.lastGpsCallbackAt || 0) >= pollMs - 250
       ) {
         captureImmediateGpsFix({ centerMap: false, forceAdopt: false, enforceGateOnDeny: true });
       }
-    }, 15000);
+    }, pollMs);
+  }
+}
+
+function restartSilentBrowserGps() {
+  if (state.trackingActive && state.locationPermissionState === 'granted') {
+    stopSilentBrowserGps();
+    startSilentBrowserGps();
   }
 }
 
@@ -1922,8 +2014,13 @@ function bindEvents() {
       idBadge.classList.remove('hidden');
     }
     el('btnSwitchNewProfile')?.classList.add('hidden');
+    setProfileEditingMode(true);
     updateProfileBadgePreview();
     el('profileNameInput').focus();
+  });
+  el('btnEditProfileMode')?.addEventListener('click', () => {
+    setProfileEditingMode(true);
+    el('profileNameInput')?.focus();
   });
   el('btnCancelProfileModal').addEventListener('click', () => {
     state.creatingNewProfile = false;
@@ -2044,13 +2141,222 @@ function bindEvents() {
     if (trigger) trigger.setAttribute('aria-expanded', String(Boolean(open)));
   };
 
+  const setTrackerMenuOpen = (open) => {
+    const toggle = el('trackerMenuToggle');
+    const menu = el('trackerMenuDropdown');
+    if (menu) menu.classList.toggle('is-open', open);
+    if (toggle) toggle.setAttribute('aria-expanded', String(Boolean(open)));
+  };
+
+  el('trackerMenuToggle')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = el('trackerMenuDropdown')?.classList.contains('is-open');
+    setTrackerMenuOpen(!isOpen);
+  });
+
+  el('trackerMenuDropdown')?.querySelectorAll('a, button').forEach((item) => {
+    if (item.id === 'btnExportMenu') return;
+    item.addEventListener('click', () => setTrackerMenuOpen(false));
+  });
+
+  const syncSettingsThemeButtonLabel = () => {
+    const btn = el('btnSettingsThemeToggle');
+    if (!btn) return;
+    btn.textContent = state.theme === 'dark' ? '☀ Switch to Light' : '🌙 Switch to Dark';
+  };
+
+  const formatIntervalCaption = (sec) => {
+    if (sec >= 60 && sec % 60 === 0) {
+      const mins = sec / 60;
+      return `Tracking GPS every ${mins} minute${mins === 1 ? '' : 's'} (${sec}s)`;
+    }
+    if (sec > 60) {
+      const mins = Math.floor(sec / 60);
+      const rem = sec % 60;
+      return `Tracking GPS every ${mins}m ${rem}s (${sec}s)`;
+    }
+    return `Tracking GPS every ${sec} second${sec === 1 ? '' : 's'}`;
+  };
+
+  const renderTrackerIntervalUI = (forceShowCustom = false) => {
+    const sec = Math.max(1, Math.min(86400, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+    const presets = [1, 5, 10, 30];
+    const isPreset = presets.includes(sec);
+    const pillsWrap = el('settingsIntervalPills');
+    if (pillsWrap) {
+      pillsWrap.querySelectorAll('.interval-pill').forEach((btn) => {
+        const pVal = Number(btn.getAttribute('data-interval-sec'));
+        const isCustomBtn = btn.getAttribute('data-interval-custom') === 'true';
+        const active = isCustomBtn ? (forceShowCustom || !isPreset) : (!forceShowCustom && pVal === sec);
+        btn.classList.toggle('is-active', active);
+      });
+    }
+    const customWrap = el('settingsCustomIntervalWrap');
+    if (customWrap) {
+      customWrap.classList.toggle('hidden', !(forceShowCustom || !isPreset));
+    }
+    const unitSel = el('settingsCustomIntervalUnit');
+    const valInput = el('settingsCustomIntervalInput');
+    const useMinutes = sec >= 60 && sec % 60 === 0;
+    if (unitSel) unitSel.value = useMinutes ? 'min' : 'sec';
+    if (valInput) {
+      valInput.max = useMinutes ? '1440' : '3600';
+      valInput.value = String(useMinutes ? sec / 60 : sec);
+    }
+    if (el('settingsIntervalCaption')) {
+      el('settingsIntervalCaption').textContent = formatIntervalCaption(sec);
+    }
+  };
+
+  const getCustomIntervalSecondsFromUI = () => {
+    const val = Number(el('settingsCustomIntervalInput')?.value);
+    const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
+    if (!Number.isFinite(val) || val < 1) return null;
+    if (unit === 'min') {
+      if (val > 1440) return null;
+      return Math.round(val * 60);
+    }
+    if (val > 3600) return null;
+    return Math.round(val);
+  };
+
+  const applyTrackerIntervalSec = async (nextSec) => {
+    const clean = Math.max(1, Math.min(86400, Math.round(Number(nextSec) || 5)));
+    state.trackerSettings.trackIntervalSec = clean;
+    saveTrackerSettings();
+    renderTrackerIntervalUI(false);
+    restartSilentBrowserGps();
+    restartTrackerPollTimer();
+    await saveTrackerSettingsToServer();
+    const label = clean >= 60 && clean % 60 === 0 ? `${clean / 60}m` : `${clean}s`;
+    showToast(`Tracking time frame set to ${label}`, { force: true });
+  };
+
+  const openTrackerSettingsModal = () => {
+    if (el('settingsUserName')) {
+      el('settingsUserName').textContent = state.profile?.name || 'Guest Profile';
+    }
+    if (el('settingsUserIdText')) {
+      el('settingsUserIdText').textContent = state.profile?.userCode
+        ? `${state.profile.userCode} • ${state.profile.id}`
+        : state.profile?.id || 'No active profile';
+    }
+    renderTrackerIntervalUI(false);
+    if (el('settingsMapLayerSelect')) {
+      el('settingsMapLayerSelect').value =
+        el('leafletLayerSelect')?.value || state.trackerSettings.mapLayer || 'google_streets';
+    }
+    if (el('settingsToastsToggle')) {
+      el('settingsToastsToggle').checked = state.trackerSettings.toastsEnabled !== false;
+    }
+    syncSettingsThemeButtonLabel();
+    el('trackerSettingsModal')?.classList.remove('hidden');
+  };
+
+  const closeTrackerSettingsModal = () => {
+    el('trackerSettingsModal')?.classList.add('hidden');
+  };
+
+  el('btnTrackerSettings')?.addEventListener('click', openTrackerSettingsModal);
+  el('btnCloseTrackerSettings')?.addEventListener('click', closeTrackerSettingsModal);
+  el('btnSaveTrackerSettings')?.addEventListener('click', async () => {
+    if (!el('settingsCustomIntervalWrap')?.classList.contains('hidden')) {
+      const customSec = getCustomIntervalSecondsFromUI();
+      if (customSec && customSec !== state.trackerSettings.trackIntervalSec) {
+        await applyTrackerIntervalSec(customSec);
+      }
+    }
+    await saveTrackerSettingsToServer();
+    closeTrackerSettingsModal();
+    showToast('Settings saved.', { force: true });
+  });
+  el('trackerSettingsModal')?.addEventListener('click', (e) => {
+    if (e.target === el('trackerSettingsModal')) closeTrackerSettingsModal();
+  });
+  el('btnSettingsEditProfile')?.addEventListener('click', () => {
+    closeTrackerSettingsModal();
+    openProfileModal();
+  });
+  el('settingsIntervalPills')?.querySelectorAll('.interval-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('data-interval-custom') === 'true') {
+        renderTrackerIntervalUI(true);
+        el('settingsCustomIntervalInput')?.focus();
+        return;
+      }
+      const sec = Number(btn.getAttribute('data-interval-sec'));
+      if (Number.isFinite(sec) && sec >= 1) applyTrackerIntervalSec(sec);
+    });
+  });
+  el('settingsCustomIntervalUnit')?.addEventListener('change', (e) => {
+    const unit = e.target.value;
+    const inp = el('settingsCustomIntervalInput');
+    if (inp) inp.max = unit === 'min' ? '1440' : '3600';
+  });
+  el('btnApplyCustomInterval')?.addEventListener('click', () => {
+    const customSec = getCustomIntervalSecondsFromUI();
+    if (!customSec) {
+      const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
+      showToast(
+        unit === 'min' ? 'Enter between 1 and 1440 minutes.' : 'Enter between 1 and 3600 seconds.',
+        { force: true }
+      );
+      return;
+    }
+    applyTrackerIntervalSec(customSec);
+  });
+  el('settingsCustomIntervalInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') el('btnApplyCustomInterval')?.click();
+  });
+  el('settingsMapLayerSelect')?.addEventListener('change', (e) => {
+    state.trackerSettings.mapLayer = e.target.value;
+    saveTrackerSettings();
+    const layerSel = el('leafletLayerSelect');
+    if (layerSel) {
+      layerSel.value = e.target.value;
+      layerSel.dispatchEvent(new Event('change'));
+    }
+    saveTrackerSettingsToServer();
+  });
+  el('settingsToastsToggle')?.addEventListener('change', (e) => {
+    state.trackerSettings.toastsEnabled = Boolean(e.target.checked);
+    saveTrackerSettings();
+    saveTrackerSettingsToServer();
+    if (state.trackerSettings.toastsEnabled) showToast('Popup notifications enabled.', { force: true });
+  });
+  el('btnSettingsThemeToggle')?.addEventListener('click', () => {
+    toggleTheme();
+    syncSettingsThemeButtonLabel();
+    saveTrackerSettingsToServer();
+  });
+  el('btnSettingsResetLayout')?.addEventListener('click', () => {
+    state.layoutDesigner?.resetLayout();
+    closeTrackerSettingsModal();
+    showToast('Layout reset to default.', { force: true });
+  });
+
   el('btnExportMenu')?.addEventListener('click', (e) => {
     e.stopPropagation();
     const isOpen = el('exportDropdown')?.classList.contains('is-open');
     setExportDropdownOpen(!isOpen);
   });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!el('trackerSettingsModal')?.classList.contains('hidden')) {
+      closeTrackerSettingsModal();
+      return;
+    }
+    if (el('trackerMenuDropdown')?.classList.contains('is-open')) {
+      setTrackerMenuOpen(false);
+    }
+  });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.dropdown')) setExportDropdownOpen(false);
+    const tMenu = el('trackerMenuDropdown');
+    const tToggle = el('trackerMenuToggle');
+    if (tMenu?.classList.contains('is-open') && !tMenu.contains(e.target) && !tToggle?.contains(e.target)) {
+      setTrackerMenuOpen(false);
+    }
     if (state.selectedPointId || state.selectedPinId) {
       const insideSelectable = e.target.closest(
         '.pin-row, .segment-card, .selected-fix-banner, .leaflet-popup, .leaflet-marker-icon, .leaflet-interactive, .leaflet-control, .fullscreen-sheet, .modal, .toast, #map'
@@ -2068,6 +2374,7 @@ function bindEvents() {
       e.stopPropagation();
       const fmt = btn.getAttribute('data-export');
       setExportDropdownOpen(false);
+      setTrackerMenuOpen(false);
       await exportTimeline(fmt);
     });
   });
@@ -2375,6 +2682,47 @@ async function syncTrackingStateFromServer() {
       if (typeof data.active === 'boolean' && (data.persistent !== false || !hasLocalChoice)) {
         active = data.active;
         localStorage.setItem(key, String(active));
+      }
+      if (data.user && state.profile) {
+        const profileUpdated =
+          data.user.name !== state.profile.name ||
+          (data.user.contact || '') !== (state.profile.contact || '') ||
+          (data.user.avatarColor || '') !== (state.profile.avatarColor || '');
+        if (profileUpdated) {
+          state.profile = { ...state.profile, ...data.user };
+          saveActiveTabProfile(state.profile);
+          renderProfileChip();
+        }
+      }
+      if (Number.isFinite(Number(data.trackIntervalSec)) && Number(data.trackIntervalSec) >= 1) {
+        const srvSec = Math.min(3600, Math.max(1, Math.round(Number(data.trackIntervalSec))));
+        if (state.trackerSettings.trackIntervalSec !== srvSec) {
+          state.trackerSettings.trackIntervalSec = srvSec;
+          saveTrackerSettings();
+          restartSilentBrowserGps();
+          restartTrackerPollTimer();
+        }
+      }
+      if (data.settings && typeof data.settings === 'object') {
+        let changedSettings = false;
+        if (data.settings.mapLayer && data.settings.mapLayer !== state.trackerSettings.mapLayer) {
+          state.trackerSettings.mapLayer = data.settings.mapLayer;
+          changedSettings = true;
+          const layerSel = el('leafletLayerSelect');
+          if (layerSel && layerSel.value !== data.settings.mapLayer) {
+            layerSel.value = data.settings.mapLayer;
+            layerSel.dispatchEvent(new Event('change'));
+          }
+        }
+        if (typeof data.settings.toastsEnabled === 'boolean' && data.settings.toastsEnabled !== state.trackerSettings.toastsEnabled) {
+          state.trackerSettings.toastsEnabled = data.settings.toastsEnabled;
+          changedSettings = true;
+        }
+        if (data.settings.theme && ['dark', 'light'].includes(data.settings.theme) && data.settings.theme !== state.theme) {
+          state.theme = data.settings.theme === 'dark' ? 'light' : 'dark';
+          toggleTheme();
+        }
+        if (changedSettings) saveTrackerSettings();
       }
     }
   } catch {
@@ -2734,6 +3082,33 @@ async function restoreProfileByUniqueId() {
   }
 }
 
+function setProfileEditingMode(editable) {
+  const canEdit = Boolean(editable);
+  const pane = el('profileCreatePane');
+  if (pane) pane.classList.toggle('is-profile-locked', !canEdit);
+
+  const nameInput = el('profileNameInput');
+  const contactInput = el('profileContactInput');
+  const colA = el('profileCustomColorA');
+  const colB = el('profileCustomColorB');
+  const solidBtn = el('btnProfileApplySolid');
+  const gradBtn = el('btnProfileApplyGradient');
+
+  if (nameInput) nameInput.disabled = !canEdit;
+  if (contactInput) contactInput.disabled = !canEdit;
+  if (colA) colA.disabled = !canEdit;
+  if (colB) colB.disabled = !canEdit;
+  if (solidBtn) solidBtn.disabled = !canEdit;
+  if (gradBtn) gradBtn.disabled = !canEdit;
+  el('profileColorSwatches')?.querySelectorAll('.color-swatch').forEach((s) => {
+    s.disabled = !canEdit;
+  });
+
+  const hasSavedProfile = Boolean(state.profile?.id) && !state.creatingNewProfile;
+  el('btnEditProfileMode')?.classList.toggle('hidden', !hasSavedProfile || canEdit);
+  el('btnSaveProfileModal')?.classList.toggle('hidden', !canEdit);
+}
+
 function openProfileModal() {
   state.creatingNewProfile = false;
   setProfileModalTab('create');
@@ -2764,8 +3139,12 @@ function openProfileModal() {
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !state.profile?.id);
   }
+  const startEditable = !state.profile?.id;
+  setProfileEditingMode(startEditable);
   el('profileModal').classList.remove('hidden');
-  setTimeout(() => el('profileNameInput').focus(), 40);
+  if (startEditable) {
+    setTimeout(() => el('profileNameInput').focus(), 40);
+  }
 }
 
 async function saveProfileModal() {
@@ -2785,6 +3164,12 @@ async function saveProfileModal() {
       name,
       contact,
       avatarColor: state.selectedProfileColor,
+      trackIntervalSec: state.trackerSettings?.trackIntervalSec || 5,
+      settings: {
+        mapLayer: state.trackerSettings?.mapLayer || el('leafletLayerSelect')?.value || 'google_streets',
+        toastsEnabled: state.trackerSettings?.toastsEnabled !== false,
+        theme: state.theme,
+      },
     }),
   });
   const data = await resp.json();
@@ -2819,7 +3204,14 @@ async function saveProfileModal() {
 
 function initPwaSupport() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => { });
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || swReloaded) return;
+      swReloaded = true;
+      window.location.reload();
+    });
+    navigator.serviceWorker.register('/sw.js').then((reg) => reg.update().catch(() => {})).catch(() => { });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -3004,6 +3396,9 @@ function initHiddenAdminShortcuts() {
   if (state._initialUserLayout) {
     state.layoutDesigner?.applyCloudSnapshot(state._initialUserLayout);
   }
+  if (state.trackerSettings?.mapLayer && el('leafletLayerSelect')) {
+    el('leafletLayerSelect').value = state.trackerSettings.mapLayer;
+  }
   await initMap();
   await Promise.all([
     syncTrackingStateFromServer(),
@@ -3012,10 +3407,7 @@ function initHiddenAdminShortcuts() {
   ]);
   if (!state.livePosition) await syncServerLatestFix();
 
-  setInterval(() => {
-    if (document.visibilityState !== 'visible') return;
-    loadTimeline(true).catch(() => {});
-  }, 6000);
+  restartTrackerPollTimer();
 
   initBackgroundResilience({
     getLatestPoint: () =>

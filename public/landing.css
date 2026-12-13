@@ -1093,7 +1093,7 @@ html.landing-checking body.landing-body {
   position: fixed;
   right: 26px;
   bottom: 26px;
-  z-index: 2550;
+  z-index: 1100;
   width: 66px;
   height: 66px;
   padding: 0;
@@ -1367,8 +1367,41 @@ html.landing-checking body.landing-body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   font-size: 13px;
+}
+
+.layout-studio-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.layout-studio-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.layout-studio-close:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+  transform: scale(1.06);
 }
 
 .layout-studio-hint {
@@ -1500,7 +1533,7 @@ body.is-layout-editing .layout-widget-hidden {
 
 .layout-drag-ghost {
   position: fixed;
-  z-index: 2400;
+  z-index: 1200;
   pointer-events: none;
   padding: 7px 13px;
   border-radius: 999px;

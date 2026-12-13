@@ -294,6 +294,75 @@ describe('API integration', () => {
     const adminTlData = await adminTlResp.json();
     assert.equal(adminTlData.points.length, 1);
     assert.equal(adminTlData.user.name, 'Ananya');
+    assert.equal(adminTlData.user.trackIntervalSec, 5);
+
+    // User updates their own tracking time frame (10s) & map settings
+    const userSettingsResp = await fetch(
+      `${baseUrl}/api/users/${encodeURIComponent(createdUser.id)}/settings`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trackIntervalSec: 10,
+          settings: { mapLayer: 'google_hybrid', toastsEnabled: false, theme: 'light' },
+        }),
+      }
+    );
+    assert.equal(userSettingsResp.status, 200);
+    const userSettingsData = await userSettingsResp.json();
+    assert.equal(userSettingsData.trackIntervalSec, 10);
+    assert.equal(userSettingsData.settings.mapLayer, 'google_hybrid');
+
+    // Admin sees user's updated settings and overrides status + custom 45s time frame
+    const adminCheckResp = await fetch(`${baseUrl}/api/admin/users`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const adminCheckUser = (await adminCheckResp.json()).users.find((u) => u.id === createdUser.id);
+    assert.equal(adminCheckUser.trackIntervalSec, 10);
+    assert.equal(adminCheckUser.contact, '@ananya');
+
+    const adminPatchResp = await fetch(
+      `${baseUrl}/api/admin/users/${encodeURIComponent(createdUser.id)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          trackingActive: false,
+          trackIntervalSec: 45,
+          contact: '@ananya_new',
+          settings: { mapLayer: 'osm', toastsEnabled: true, theme: 'dark' },
+        }),
+      }
+    );
+    assert.equal(adminPatchResp.status, 200);
+    const adminPatchData = await adminPatchResp.json();
+    assert.equal(adminPatchData.user.trackingActive, false);
+    assert.equal(adminPatchData.user.trackIntervalSec, 45);
+    assert.equal(adminPatchData.user.contact, '@ananya_new');
+    assert.equal(adminPatchData.user.settings.mapLayer, 'osm');
+
+    // User device polling /api/tracking receives admin's Start/Stop & 45s time frame
+    const trackPollResp = await fetch(
+      `${baseUrl}/api/tracking?userId=${encodeURIComponent(createdUser.id)}`
+    );
+    assert.equal(trackPollResp.status, 200);
+    const trackPollData = await trackPollResp.json();
+    assert.equal(trackPollData.active, false);
+    assert.equal(trackPollData.trackIntervalSec, 45);
+    assert.equal(trackPollData.settings.mapLayer, 'osm');
+
+    // Re-enable tracking before continuing export assertions
+    await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(createdUser.id)}`, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ trackingActive: true }),
+    });
 
     // Strict per-user isolation on GET /api/timeline and GET /api/export
     const isolatedTlResp = await fetch(

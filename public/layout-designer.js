@@ -668,8 +668,11 @@ export function initLayoutDesigner({
     if (isLanding) {
       studio.innerHTML = `
         <div class="layout-studio-head" title="Drag toolbar anywhere">
-          <strong>⋮⋮ Customize Home Layout</strong>
-          <span class="layout-studio-hint">Drag any section ⋮⋮ anywhere • Saved across devices</span>
+          <div class="layout-studio-title-group">
+            <strong>⋮⋮ Customize Home Layout</strong>
+            <span class="layout-studio-hint">Drag any section ⋮⋮ anywhere</span>
+          </div>
+          <button type="button" class="layout-studio-close" id="layoutCloseBtn" aria-label="Close customize layout" title="Close">✕</button>
         </div>
         <div class="layout-studio-controls">
           <div class="layout-chip-group">
@@ -686,8 +689,11 @@ export function initLayoutDesigner({
     } else {
       studio.innerHTML = `
         <div class="layout-studio-head" title="Drag toolbar anywhere">
-          <strong>⋮⋮ Customize Layout (Saved to your account across all devices)</strong>
-          <span class="layout-studio-hint">Drag cards ⋮⋮ Left or Right • Move toolbar anywhere</span>
+          <div class="layout-studio-title-group">
+            <strong>⋮⋮ Customize Layout</strong>
+            <span class="layout-studio-hint">Drag cards ⋮⋮ Left or Right • Move toolbar anywhere</span>
+          </div>
+          <button type="button" class="layout-studio-close" id="layoutCloseBtn" aria-label="Close customize layout" title="Close">✕</button>
         </div>
         <div class="layout-studio-controls">
           <div class="layout-chip-group">
@@ -713,6 +719,11 @@ export function initLayoutDesigner({
     }
 
     makeStudioDraggable();
+
+    studio.querySelector('#layoutCloseBtn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setEditing(false);
+    });
 
     studio.querySelectorAll('[data-dock]').forEach((btn) => {
       btn.addEventListener('click', () => {

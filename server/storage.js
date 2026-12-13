@@ -430,6 +430,98 @@ class TimelineStorage {
     return next;
   }
 
+  normalizeTrackIntervalSec(val, fallback = 5) {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 1) return fallback;
+    return Math.min(86400, Math.max(1, Math.round(n)));
+  }
+
+  sanitizeUserSettings(input, existing = {}) {
+    const base = existing && typeof existing === 'object' ? { ...existing } : {};
+    if (!input || typeof input !== 'object') return base;
+    if (input.mapLayer !== undefined) {
+      const layer = String(input.mapLayer || '').trim().slice(0, 40);
+      if (['google_streets', 'google_hybrid', 'google_satellite', 'google_terrain', 'osm'].includes(layer)) {
+        base.mapLayer = layer;
+      }
+    }
+    if (input.toastsEnabled !== undefined) {
+      base.toastsEnabled = Boolean(input.toastsEnabled);
+    }
+    if (input.theme !== undefined && ['dark', 'light'].includes(String(input.theme))) {
+      base.theme = String(input.theme);
+    }
+    return base;
+  }
+
+  getUserTrackingState(userId) {
+    const clean = typeof userId === 'string' ? userId.trim() : '';
+    const user = clean ? this.data.users[clean] : null;
+    const active = this.isUserTrackingActive(clean);
+    const trackIntervalSec = this.normalizeTrackIntervalSec(user?.trackIntervalSec, 5);
+    const settings = this.sanitizeUserSettings(null, user?.settings || {});
+    return { active, trackIntervalSec, settings, user };
+  }
+
+  updateUserSettings(userId, updates = {}) {
+    const clean = typeof userId === 'string' ? userId.trim().slice(0, 80) : '';
+    if (!clean) return null;
+    const existing = this.data.users[clean];
+    const nextInterval =
+      updates.trackIntervalSec !== undefined
+        ? this.normalizeTrackIntervalSec(updates.trackIntervalSec, existing?.trackIntervalSec || 5)
+        : existing?.trackIntervalSec || 5;
+    const nextSettings = this.sanitizeUserSettings(updates.settings, existing?.settings || {});
+    const nextActive =
+      updates.trackingActive !== undefined
+        ? Boolean(updates.trackingActive)
+        : existing?.trackingActive !== undefined
+          ? Boolean(existing.trackingActive)
+          : this.isUserTrackingActive(clean);
+
+    if (!existing) {
+      return this.upsertUser({
+        id: clean,
+        userCode: clean === 'local_host' ? 'HOST' : undefined,
+        name:
+          typeof updates.name === 'string' && updates.name.trim().length >= 3
+            ? updates.name.trim()
+            : clean === 'local_host'
+              ? 'Host Device'
+              : 'User',
+        contact: typeof updates.contact === 'string' ? updates.contact : '',
+        trackingActive: nextActive,
+        trackIntervalSec: nextInterval,
+        settings: nextSettings,
+      });
+    }
+
+    if (typeof updates.name === 'string' && updates.name.trim().length >= 3) {
+      existing.name = updates.name.trim().slice(0, 80);
+    }
+    if (typeof updates.contact === 'string') {
+      existing.contact = updates.contact.trim().slice(0, 120);
+    }
+    if (typeof updates.avatarColor === 'string' && updates.avatarColor.trim()) {
+      existing.avatarColor = updates.avatarColor.trim().slice(0, 140);
+    }
+    existing.trackingActive = nextActive;
+    existing.trackIntervalSec = nextInterval;
+    existing.settings = nextSettings;
+    existing.updatedAt = new Date().toISOString();
+
+    if (!this.data.trackingByUser || typeof this.data.trackingByUser !== 'object') {
+      this.data.trackingByUser = {};
+    }
+    this.data.trackingByUser[clean] = nextActive;
+    this.pgOps.push({ type: 'upsertUser', user: existing });
+    if (updates.trackingActive !== undefined) {
+      this.pgOps.push({ type: 'setTracking', userId: clean, active: nextActive });
+    }
+    this._persist();
+    return existing;
+  }
+
   isUserDeleted(userId) {
     const clean = typeof userId === 'string' ? userId.trim() : '';
     if (!clean || !Array.isArray(this.data.deletedUserIds)) return false;
@@ -461,6 +553,11 @@ class TimelineStorage {
     while (usedCodes.has(userCode)) {
       userCode = `BA-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     }
+    const trackIntervalSec = this.normalizeTrackIntervalSec(
+      input.trackIntervalSec !== undefined ? input.trackIntervalSec : existing.trackIntervalSec,
+      5
+    );
+    const settings = this.sanitizeUserSettings(input.settings, existing.settings || {});
     const record = {
       id,
       userCode,
@@ -473,6 +570,8 @@ class TimelineStorage {
           : existing.trackingActive !== undefined
             ? Boolean(existing.trackingActive)
             : true,
+      trackIntervalSec,
+      settings,
       createdAt: existing.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };

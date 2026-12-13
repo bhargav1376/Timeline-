@@ -1,5 +1,3 @@
-import { initLayoutDesigner } from './layout-designer.js';
-
 const el = (id) => document.getElementById(id);
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
 const KNOWN_PROFILES_KEY = 'geotimeline_known_profiles';
@@ -828,16 +826,6 @@ function initLandingDraggableLocate4D() {
   if (redirected) return;
   initInteractive3DStage();
   initLandingMobileMenu();
-  initLayoutDesigner({
-    storageKey: 'geotimeline_landing_layout_v1',
-    toggleButtonId: 'btnLandingLayout',
-    containerSelector: '#landingLayoutContainer',
-    workspaceSelector: '',
-    mapControlsSelector: '',
-    heroGridSelector: '#landingHeroGrid',
-    isLanding: true,
-    cloudScope: 'landing',
-  });
   initLandingDraggableLocate4D();
   initProfileLaunch();
   initInstall();

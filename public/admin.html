@@ -9,7 +9,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=41" />
 </head>
 
 <body>
@@ -77,6 +77,7 @@
 
         <nav class="admin-menu-dropdown" id="adminMenuDropdown" aria-label="Console actions">
           <button class="btn btn-sm btn-primary" id="btnShowAllUsers">All Users</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnAdminSettings">⚙ Settings</button>
           <button type="button" class="btn btn-sm btn-install" id="btnAdminExportMenu">⬇ Export</button>
           <a class="btn btn-sm btn-ghost" href="/tracker">← Tracker</a>
           <button class="btn btn-sm btn-ghost" id="adminThemeToggle">☀ Light</button>
@@ -144,11 +145,23 @@
             <div class="admin-timeline-actions-row">
               <button type="button" class="mini-btn hidden" id="btnAdminToggleSelectedTrack"
                 title="Start or stop tracking for this user"></button>
+              <button type="button" class="mini-btn hidden" id="btnAdminManageSelectedUser"
+                title="Inspect profile details, time frame &amp; user settings">⚙ Settings</button>
               <div class="admin-timeline-export-group">
                 <button type="button" class="mini-btn" id="btnTimelineExportPanel"
                   title="Export selected user timeline">⬇ Export</button>
                 <button type="button" class="mini-btn" id="btnAdminExpandTimeline"
                   title="View timeline in full screen">⛶ Full</button>
+              </div>
+            </div>
+            <div class="admin-user-details-bar hidden" id="adminUserDetailsBar">
+              <div class="admin-details-grid">
+                <div><span>Unique ID</span><strong id="adminDetailCode">—</strong></div>
+                <div><span>Time Frame</span><strong id="adminDetailInterval">5s</strong></div>
+                <div><span>Map Layer</span><strong id="adminDetailMapLayer">Google Maps</strong></div>
+                <div><span>Notifications</span><strong id="adminDetailAlerts">On</strong></div>
+                <div><span>Contact</span><strong id="adminDetailContact">—</strong></div>
+                <div><span>Last Active</span><strong id="adminDetailUpdated">—</strong></div>
               </div>
             </div>
           </div>
@@ -287,6 +300,156 @@
     </div>
   </div>
 
+  <!-- Admin Settings Modal -->
+  <div class="modal-backdrop hidden" id="adminSettingsModal">
+    <div class="modal" style="width:400px;">
+      <div class="settings-modal-head">
+        <h3>⚙ Console Settings</h3>
+        <button type="button" class="layout-studio-close" id="btnCloseAdminSettings" aria-label="Close settings">✕</button>
+      </div>
+      <div class="settings-account-card">
+        <div>
+          <strong>Console Session</strong>
+          <span class="tiny-meta" id="adminSettingsSessionText" style="display:block;">Signed in</span>
+        </div>
+        <button type="button" class="mini-btn mini-btn-danger" id="btnAdminSettingsLogout">Logout</button>
+      </div>
+      <label class="modal-field">
+        <span>Auto-Refresh Interval</span>
+        <select id="adminSettingsPollSelect">
+          <option value="3000">Fast (3s)</option>
+          <option value="5000">Balanced (5s)</option>
+          <option value="12000">Low Data (12s)</option>
+        </select>
+      </label>
+      <label class="modal-field">
+        <span>Default Map Layer</span>
+        <select id="adminSettingsMapLayer">
+          <option value="google_streets">Google Maps</option>
+          <option value="google_hybrid">Google Hybrid</option>
+          <option value="google_satellite">Google Satellite</option>
+          <option value="osm">OpenStreetMap</option>
+        </select>
+      </label>
+      <label class="settings-toggle-row">
+        <span>Auto-Fit Map on User Select</span>
+        <input type="checkbox" id="adminSettingsAutoFitToggle" checked />
+      </label>
+      <div class="settings-quick-actions">
+        <button type="button" class="btn btn-sm btn-ghost" id="btnAdminSettingsTheme">☀ Switch Theme</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnAdminSettingsResetLayout">↺ Reset Layout</button>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="btnSaveAdminSettings">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Admin User Details, Time Frame & Settings Modal -->
+  <div class="modal-backdrop hidden" id="adminUserManageModal">
+    <div class="modal" style="width:450px;max-height:90vh;overflow-y:auto;">
+      <div class="settings-modal-head">
+        <h3>⚙ Tracker Settings</h3>
+        <button type="button" class="layout-studio-close" id="btnCloseAdminManageUser" aria-label="Close user settings">✕</button>
+      </div>
+
+      <div class="settings-account-card">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span class="profile-avatar-dot" id="adminManageAvatarDot">U</span>
+          <div style="min-width:0;">
+            <strong class="settings-profile-name" id="adminManageHeaderTitle">User Profile</strong>
+            <span class="tiny-meta" id="adminManageHeaderSub" style="display:block;font-family:var(--mono);">—</span>
+          </div>
+        </div>
+        <button type="button" class="btn-settings-accent" id="btnAdminToggleProfileEdit">Profile</button>
+      </div>
+
+      <div class="admin-user-details-bar" style="margin-top:10px;margin-bottom:0;">
+        <div class="admin-details-grid">
+          <div><span>Unique ID</span><strong id="adminManageUserCode" style="font-family:var(--mono);">—</strong></div>
+          <div><span>Internal ID</span><strong id="adminManageUserId" style="font-family:var(--mono);">—</strong></div>
+          <div><span>Created</span><strong id="adminManageUserCreated">—</strong></div>
+          <div><span>Last Updated</span><strong id="adminManageUserUpdated">—</strong></div>
+          <div><span>Activity Stats</span><strong id="adminManageUserStats">—</strong></div>
+          <div><span>Latest Fix</span><strong id="adminManageUserCoords">—</strong></div>
+        </div>
+      </div>
+
+      <div class="hidden" id="adminManageProfileEditBox" style="margin-top:6px;">
+        <label class="modal-field">
+          <span>Profile Name</span>
+          <input type="text" id="adminManageUserName" placeholder="User name (min 3 chars)" />
+        </label>
+        <label class="modal-field">
+          <span>Phone / Email / Handle</span>
+          <input type="text" id="adminManageUserContact" placeholder="Phone, email or handle" />
+        </label>
+      </div>
+
+      <div class="modal-field">
+        <span>Live Tracking Status</span>
+        <div class="admin-status-toggle-group">
+          <button type="button" class="admin-status-btn" id="btnAdminManageStatusRun">▶ Running</button>
+          <button type="button" class="admin-status-btn" id="btnAdminManageStatusStop">⏹ Stopped</button>
+        </div>
+      </div>
+
+      <div class="modal-field">
+        <span>Tracking Time Frame (GPS Interval)</span>
+        <div class="interval-pills-row" id="adminManageIntervalPills">
+          <button type="button" class="interval-pill" data-admin-interval="1">1s</button>
+          <button type="button" class="interval-pill" data-admin-interval="5">5s</button>
+          <button type="button" class="interval-pill" data-admin-interval="10">10s</button>
+          <button type="button" class="interval-pill" data-admin-interval="30">30s</button>
+          <button type="button" class="interval-pill" data-admin-interval-custom="true">Custom</button>
+        </div>
+        <div class="interval-custom-row hidden" id="adminManageCustomIntervalWrap">
+          <input type="number" id="adminManageCustomSec" min="1" max="3600" value="5" placeholder="Value" />
+          <select id="adminManageCustomUnit" aria-label="Time frame unit">
+            <option value="sec">sec</option>
+            <option value="min">min</option>
+          </select>
+          <button type="button" class="btn-settings-accent" id="btnAdminApplyCustomInterval">Apply</button>
+        </div>
+        <span class="tiny-meta" id="adminManageIntervalCaption">Tracking GPS every 5 seconds</span>
+      </div>
+
+      <label class="modal-field">
+        <span>Default Map Layer</span>
+        <select id="adminManageUserMapLayer">
+          <option value="google_streets">Google Maps</option>
+          <option value="google_hybrid">Google Hybrid</option>
+          <option value="google_satellite">Google Satellite</option>
+          <option value="google_terrain">Google Terrain</option>
+          <option value="osm">OpenStreetMap</option>
+        </select>
+      </label>
+
+      <label class="settings-toggle-row">
+        <span>Popup Notifications</span>
+        <input type="checkbox" id="adminManageUserToasts" checked />
+      </label>
+
+      <label class="modal-field">
+        <span>User Theme Preference</span>
+        <select id="adminManageUserTheme">
+          <option value="">Keep Device Default</option>
+          <option value="dark">Dark Mode</option>
+          <option value="light">Light Mode</option>
+        </select>
+      </label>
+
+      <div class="settings-quick-actions">
+        <button type="button" class="btn btn-sm btn-ghost" id="btnAdminResetUserLayout">↺ Reset User Layout</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnCancelAdminManageUser">Cancel</button>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary" id="btnSaveAdminManageUser">Save &amp; Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Console Login Modal (ID + Password validated against .env) -->
   <div class="modal-backdrop hidden" id="adminLoginModal">
     <div class="modal page-enter">
@@ -324,7 +487,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="/admin.js"></script>
+  <script type="module" src="/admin.js?v=41"></script>
 </body>
 
 </html>
