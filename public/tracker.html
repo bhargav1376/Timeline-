@@ -71,10 +71,11 @@
 
       <!-- Date Switcher -->
       <div class="date-nav">
-        <button class="btn btn-icon" id="btnPrevDay" title="Previous day" aria-label="Previous day">‹</button>
+        <button type="button" class="btn btn-icon" id="btnPrevDay" title="Previous day" aria-label="Previous day">‹</button>
         <input type="date" id="datePicker" aria-label="Select timeline date" />
-        <button class="btn btn-icon" id="btnNextDay" title="Next day" aria-label="Next day">›</button>
-        <button class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
+        <button type="button" class="btn btn-icon" id="btnNextDay" title="Next day" aria-label="Next day">›</button>
+        <button type="button" class="btn btn-sm btn-all-days is-active" id="btnTodayDay" title="Jump to today's timeline">Today</button>
+        <button type="button" class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
       </div>
 
       <!-- Theme, Profile, Install App & Export Actions -->
@@ -87,6 +88,7 @@
           <span class="install-arrow" aria-hidden="true">⬇</span>
           <span>App</span>
         </button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerLayout" title="Customize your workspace layout" aria-pressed="false">⊞ Layout</button>
         <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
         <div class="dropdown">
           <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
@@ -105,9 +107,9 @@
     <!-- Main Split Layout -->
     <main class="workspace">
       <!-- Left Sidebar -->
-      <aside class="sidebar">
+      <aside class="sidebar sidebar-left" id="trackerSidebar" data-layout-zone="left" data-drop-hint="Drop widgets here for Left side">
         <!-- Always-On Live Coordinate Card -->
-        <section class="card tracker-card">
+        <section class="card tracker-card" data-layout-item="live" data-layout-label="Live Exact Location" data-layout-required="true">
           <div class="tracker-header">
             <div class="live-pill-title">
               <span class="pulse-dot-inline" id="trackerPulseDot"></span>
@@ -158,7 +160,7 @@
         </section>
 
         <!-- Summary Strip -->
-        <section class="summary-grid">
+        <section class="summary-grid" data-layout-item="stats" data-layout-label="Tracked / Distance Strip">
           <div class="stat-box">
             <span class="stat-label">Tracked</span>
             <strong class="stat-value" id="statPoints">0</strong>
@@ -174,7 +176,7 @@
         </section>
 
         <!-- Named Pinned Locations -->
-        <section class="pins-section" id="pinsSection">
+        <section class="pins-section" id="pinsSection" data-layout-item="pins" data-layout-label="Pinned Locations">
           <div class="feed-header">
             <h3>Pinned Locations</h3>
             <div class="feed-header-right">
@@ -188,7 +190,7 @@
         </section>
 
         <!-- Chronological Coordinate Timeline (Select any lat, lng) -->
-        <section class="timeline-feed-wrap">
+        <section class="timeline-feed-wrap" data-layout-item="timeline" data-layout-label="Coordinate Timeline" data-layout-required="true">
           <div class="feed-header">
             <h3>Coordinate Timeline</h3>
             <div class="feed-header-right">
@@ -204,6 +206,18 @@
           </div>
         </section>
       </aside>
+
+      <div
+        class="sidebar-resizer sidebar-resizer-left"
+        id="sidebarResizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to resize left sidebar and map panel"
+        title="Drag to resize panel (Double-click to reset)"
+        tabindex="0"
+      >
+        <span class="sidebar-resizer-grip" aria-hidden="true"></span>
+      </div>
 
       <!-- Interactive Map Area -->
       <section class="map-stage">
@@ -230,6 +244,21 @@
           </button>
         </div>
       </section>
+
+      <div
+        class="sidebar-resizer sidebar-resizer-right"
+        id="rightSidebarResizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Drag to resize right sidebar and map panel"
+        title="Drag to resize panel (Double-click to reset)"
+        tabindex="0"
+      >
+        <span class="sidebar-resizer-grip" aria-hidden="true"></span>
+      </div>
+
+      <!-- Right Sidebar Dropzone (Appears when widgets are moved Right or during Layout Edit) -->
+      <aside class="sidebar sidebar-right is-zone-empty" id="trackerRightSidebar" data-layout-zone="right" data-drop-hint="Drop cards here to keep them on the Right side"></aside>
     </main>
   </div>
 

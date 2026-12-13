@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -7,24 +8,22 @@
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    crossorigin=""
-  />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
+
 <body>
   <div class="app-shell">
     <header class="topbar admin-topbar">
       <a class="brand brand-link" href="/" title="GeoTimeline Home">
         <div class="brand-icon animated-logo" aria-hidden="true">
           <span class="logo-orbit"></span>
-          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-            <circle cx="9" cy="7" r="4"/>
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
-            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+            <circle cx="9" cy="7" r="4" />
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
           </svg>
         </div>
         <div class="brand-text">
@@ -49,21 +48,25 @@
       </div>
 
       <div class="date-nav">
-        <button class="btn btn-icon" id="adminPrevDay" title="Previous day">‹</button>
+        <button type="button" class="btn btn-icon" id="adminPrevDay" title="Previous day">‹</button>
         <input type="date" id="adminDatePicker" aria-label="Filter user timeline date" />
-        <button class="btn btn-icon" id="adminNextDay" title="Next day">›</button>
-        <button class="btn btn-sm btn-all-days" id="adminAllDays">All</button>
+        <button type="button" class="btn btn-icon" id="adminNextDay" title="Next day">›</button>
+        <button type="button" class="btn btn-sm btn-all-days is-active" id="adminTodayDay"
+          title="Jump to today's timeline">Today</button>
+        <button type="button" class="btn btn-sm btn-all-days" id="adminAllDays"
+          title="View all recorded days">All</button>
       </div>
 
       <div class="admin-menu-wrap">
         <button
           type="button"
-          class="admin-menu-toggle"
-          id="adminMenuToggle"
-          aria-label="Toggle console menu"
-          aria-expanded="false"
-          aria-controls="adminMenuDropdown"
-        >
+          class="btn btn-sm btn-ghost admin-layout-btn"
+          id="btnAdminLayout"
+          title="Customize console layout (Drag panels Left/Right)"
+          aria-pressed="false"
+        >⊞ Layout</button>
+        <button type="button" class="admin-menu-toggle" id="adminMenuToggle" aria-label="Toggle console menu"
+          aria-expanded="false" aria-controls="adminMenuDropdown">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
             stroke-linecap="round" aria-hidden="true">
             <line x1="3" y1="6" x2="21" y2="6" />
@@ -83,17 +86,22 @@
     </header>
 
     <main class="workspace">
-      <aside class="sidebar admin-sidebar">
-        <section class="admin-users-section">
+      <aside class="sidebar admin-sidebar sidebar-left" id="adminSidebar" data-layout-zone="left"
+        data-drop-hint="Drop panels here for Left side">
+        <section class="admin-users-section" data-layout-item="users" data-layout-label="Users Live Locations"
+          data-layout-required="true">
           <div class="feed-header">
             <h3>Users Live Locations</h3>
             <div class="feed-header-right">
-              <button type="button" class="mini-btn" id="btnUsersViewAll" title="Show all users on the map">All Users</button>
-              <button type="button" class="mini-btn" id="btnAdminExpandUsers" title="View all users in full screen">⛶ Full</button>
+              <button type="button" class="mini-btn" id="btnUsersViewAll" title="Show all users on the map">All
+                Users</button>
+              <button type="button" class="mini-btn" id="btnAdminExpandUsers" title="View all users in full screen">⛶
+                Full</button>
             </div>
           </div>
           <div class="admin-cloud-notice hidden" id="adminCloudNotice">
-            <span>Ephemeral Vercel mode: add <code>DATABASE_URL</code> (Supabase Postgres) or Upstash Redis in Vercel Env Vars for multi-device sync.</span>
+            <span>Ephemeral Vercel mode: add <code>DATABASE_URL</code> (Supabase Postgres) or Upstash Redis in Vercel
+              Env Vars for multi-device sync.</span>
             <button type="button" class="toast-close" id="btnDismissCloudNotice" aria-label="Dismiss notice">×</button>
           </div>
           <div class="admin-users-list" id="adminUsersList">
@@ -101,31 +109,49 @@
           </div>
         </section>
 
-        <section class="timeline-feed-wrap" id="adminTimelineWrap">
+        <section class="summary-grid" id="adminUserSummaryGrid" data-layout-item="admin_stats" data-layout-label="User Stats Strip">
+          <div class="stat-box">
+            <span class="stat-label">Tracked</span>
+            <strong class="stat-value" id="adminStatPoints">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Pinned</span>
+            <strong class="stat-value" id="adminStatPins">0</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Distance</span>
+            <strong class="stat-value" id="adminStatDistance">0 m</strong>
+          </div>
+        </section>
+
+        <section class="card pins-section admin-pins-section" data-layout-item="admin_pins" data-layout-label="User Pinned Locations">
           <div class="feed-header">
-            <h3 id="adminTimelineTitle">Select a User Timeline</h3>
-            <div class="feed-header-right">
-              <button type="button" class="mini-btn hidden" id="btnAdminToggleSelectedTrack" title="Start or stop tracking for this user"></button>
-              <span class="tiny-meta" id="adminTimelineMeta">—</span>
-              <button type="button" class="mini-btn" id="btnTimelineExportPanel" title="Export selected user timeline">⬇ Export</button>
-              <button type="button" class="mini-btn" id="btnAdminExpandTimeline" title="View timeline in full screen">⛶ Full</button>
+            <h3>Pinned Locations</h3>
+            <span class="tiny-meta">Selected user pins</span>
+          </div>
+          <div class="pins-list" id="adminUserPins">
+            <div class="empty-mini">Select a user to inspect pinned places.</div>
+          </div>
+        </section>
+
+        <section class="timeline-feed-wrap" id="adminTimelineWrap" data-layout-item="timeline"
+          data-layout-label="User Timeline Feed" data-layout-required="true">
+          <div class="admin-timeline-header">
+            <div class="admin-timeline-title-row">
+              <h3 id="adminTimelineTitle">Select a User Timeline</h3>
+              <span class="tiny-meta admin-timeline-meta-pill" id="adminTimelineMeta">—</span>
+            </div>
+            <div class="admin-timeline-actions-row">
+              <button type="button" class="mini-btn hidden" id="btnAdminToggleSelectedTrack"
+                title="Start or stop tracking for this user"></button>
+              <div class="admin-timeline-export-group">
+                <button type="button" class="mini-btn" id="btnTimelineExportPanel"
+                  title="Export selected user timeline">⬇ Export</button>
+                <button type="button" class="mini-btn" id="btnAdminExpandTimeline"
+                  title="View timeline in full screen">⛶ Full</button>
+              </div>
             </div>
           </div>
-          <div class="summary-grid" id="adminUserSummaryGrid" style="margin-bottom:8px;">
-            <div class="stat-box">
-              <span class="stat-label">Tracked</span>
-              <strong class="stat-value" id="adminStatPoints">0</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Pinned</span>
-              <strong class="stat-value" id="adminStatPins">0</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Distance</span>
-              <strong class="stat-value" id="adminStatDistance">0 m</strong>
-            </div>
-          </div>
-          <div class="pins-list" id="adminUserPins" style="margin-bottom:8px;"></div>
           <div class="timeline-feed" id="adminTimelineFeed">
             <div class="empty-state">
               <p>Click any user above to inspect their tracked route, pinned places, and exact lat/lng timeline.</p>
@@ -133,6 +159,12 @@
           </div>
         </section>
       </aside>
+
+      <div class="sidebar-resizer sidebar-resizer-left" id="sidebarResizer" role="separator" aria-orientation="vertical"
+        aria-label="Drag to resize left sidebar and map panel" title="Drag to resize panel (Double-click to reset)"
+        tabindex="0">
+        <span class="sidebar-resizer-grip" aria-hidden="true"></span>
+      </div>
 
       <section class="map-stage">
         <div id="map" class="map-canvas"></div>
@@ -146,6 +178,16 @@
           <button class="btn btn-map" id="btnAdminFitAll">⤢ Fit View</button>
         </div>
       </section>
+
+      <div class="sidebar-resizer sidebar-resizer-right" id="rightSidebarResizer" role="separator"
+        aria-orientation="vertical" aria-label="Drag to resize right sidebar and map panel"
+        title="Drag to resize panel (Double-click to reset)" tabindex="0">
+        <span class="sidebar-resizer-grip" aria-hidden="true"></span>
+      </div>
+
+      <!-- Right Sidebar Dropzone (Appears when panels are moved Right or during Layout Edit) -->
+      <aside class="sidebar admin-sidebar sidebar-right is-zone-empty" id="adminRightSidebar" data-layout-zone="right"
+        data-drop-hint="Drop panels here to keep them on the Right side"></aside>
     </main>
   </div>
 
@@ -178,7 +220,8 @@
           <p class="tiny-meta" id="adminFullViewSubtitle">Click any item to close and view on the map.</p>
         </div>
         <div class="fullscreen-sheet-actions">
-          <button type="button" class="btn btn-sm btn-ghost hidden" id="adminFullViewShowAllBtn">All Users on Map</button>
+          <button type="button" class="btn btn-sm btn-ghost hidden" id="adminFullViewShowAllBtn">All Users on
+            Map</button>
           <button type="button" class="btn btn-sm btn-primary" id="adminFullViewCloseBtn">✕ Close</button>
         </div>
       </header>
@@ -257,15 +300,18 @@
         <span>Password</span>
         <div class="password-input-wrap">
           <input type="password" id="adminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
-          <button type="button" class="btn-toggle-eye" id="btnToggleAdminPwd" aria-label="Show password" title="Show password">
-            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-              <circle cx="12" cy="12" r="3"/>
+          <button type="button" class="btn-toggle-eye" id="btnToggleAdminPwd" aria-label="Show password"
+            title="Show password">
+            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
             </svg>
-            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
-              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
-              <line x1="1" y1="1" x2="23" y2="23"/>
+            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
             </svg>
           </button>
         </div>
@@ -277,10 +323,8 @@
     </div>
   </div>
 
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    crossorigin=""
-  ></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script type="module" src="/admin.js"></script>
 </body>
+
 </html>

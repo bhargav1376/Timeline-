@@ -1,3 +1,5 @@
+import { initLayoutDesigner } from './layout-designer.js';
+
 const el = (id) => document.getElementById(id);
 const PROFILE_STORAGE_KEY = 'geotimeline_profile';
 const KNOWN_PROFILES_KEY = 'geotimeline_known_profiles';
@@ -261,7 +263,7 @@ async function enforceFirstTimeLandingGate() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(saved),
-        }).catch(() => {});
+        }).catch(() => { });
         window.location.replace('/tracker');
         return true;
       }
@@ -545,9 +547,14 @@ function openSiteAdminLoginModal() {
 async function submitSiteAdminLogin() {
   const id = el('siteAdminIdInput')?.value.trim() || '';
   const password = el('siteAdminPasswordInput')?.value || '';
+  const btn = el('btnSubmitSiteAdminLogin');
   if (!id || !password) {
     showLandingToast('Enter both Access ID and Password.');
     return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
   }
   try {
     const resp = await fetch('/api/admin/login', {
@@ -557,6 +564,10 @@ async function submitSiteAdminLogin() {
     });
     const data = await resp.json();
     if (!resp.ok) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Continue';
+      }
       showLandingToast(data.error || 'Invalid Access ID or Password.');
       if (el('siteAdminPasswordInput')) {
         el('siteAdminPasswordInput').value = '';
@@ -569,6 +580,10 @@ async function submitSiteAdminLogin() {
     showLandingToast('Signed in — opening console…');
     window.location.href = '/admin';
   } catch {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Continue';
+    }
     showLandingToast('Unable to reach server for sign in.');
   }
 }
@@ -813,6 +828,16 @@ function initLandingDraggableLocate4D() {
   if (redirected) return;
   initInteractive3DStage();
   initLandingMobileMenu();
+  initLayoutDesigner({
+    storageKey: 'geotimeline_landing_layout_v1',
+    toggleButtonId: 'btnLandingLayout',
+    containerSelector: '#landingLayoutContainer',
+    workspaceSelector: '',
+    mapControlsSelector: '',
+    heroGridSelector: '#landingHeroGrid',
+    isLanding: true,
+    cloudScope: 'landing',
+  });
   initLandingDraggableLocate4D();
   initProfileLaunch();
   initInstall();

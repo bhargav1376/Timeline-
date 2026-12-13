@@ -1,4 +1,5 @@
 /* global L */
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js';
 
 const ADMIN_TOKEN_KEY = 'geotimeline_admin_token';
 
@@ -53,6 +54,9 @@ const state = {
   ephemeralTrackOverrides: new Map(),
   ephemeralTimelineCache: new Map(),
   deletedUserIds: new Set(),
+  layoutDesigner: null,
+  lastUsersSignature: '',
+  lastTimelineSignature: '',
 };
 
 const el = (id) => document.getElementById(id);
@@ -232,32 +236,48 @@ async function verifyExistingSession() {
 async function submitAdminLogin() {
   const id = el('adminIdInput').value.trim();
   const password = el('adminPasswordInput').value;
+  const submitBtn = el('btnAdminLoginSubmit');
 
   if (!id || !password) {
     showAdminToast('Enter both Access ID and Password.');
     return;
   }
 
-  const resp = await fetch('/api/admin/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, password }),
-  });
-  const data = await resp.json();
-  if (!resp.ok) {
-    showAdminToast(data.error || 'Invalid credentials.');
-    return;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Signing in…';
   }
 
-  state.adminToken = data.token;
-  state.authenticated = true;
-  sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
-  el('adminPasswordInput').value = '';
-  el('adminLoginModal').classList.add('hidden');
-  el('btnAdminLogout').classList.remove('hidden');
-  showAdminToast('Signed in to Console');
+  try {
+    const resp = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, password }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      showAdminToast(data.error || 'Invalid credentials.');
+      return;
+    }
 
-  await startAdminPolling();
+    state.adminToken = data.token;
+    state.authenticated = true;
+    sessionStorage.setItem(ADMIN_TOKEN_KEY, data.token);
+    el('adminPasswordInput').value = '';
+    el('adminLoginModal').classList.add('hidden');
+    el('btnAdminLogout').classList.remove('hidden');
+    showAdminToast('Signed in to Console');
+
+    state.layoutDesigner?.loadFromCloud();
+    startAdminPolling();
+  } catch {
+    showAdminToast('Unable to reach server for sign in.');
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Sign In to Console';
+    }
+  }
 }
 
 function logoutAdmin() {
@@ -334,9 +354,25 @@ async function fetchUsers() {
   const totalPts = state.users.reduce((sum, u) => sum + (u.pointCount || 0), 0);
   el('adminPointCount').textContent = String(totalPts);
 
-  renderUsersList();
-  renderAllUsersMarkers();
-  if (state.fullViewMode === 'users') renderAdminFullViewContent();
+  const usersSig = JSON.stringify({
+    sel: state.selectedUserId || '',
+    items: state.users.map((u) => [
+      u.id,
+      u.name,
+      u.pointCount || 0,
+      u.pinCount || 0,
+      u.trackingActive !== false,
+      u.latestPoint?.timestamp || '',
+      u.avatarColor || '',
+    ]),
+  });
+
+  if (usersSig !== state.lastUsersSignature) {
+    state.lastUsersSignature = usersSig;
+    renderUsersList();
+    renderAllUsersMarkers();
+    if (state.fullViewMode === 'users') renderAdminFullViewContent();
+  }
 }
 
 function createAdminUserCardElement(u, fromFullscreen = false) {
@@ -473,6 +509,8 @@ async function selectUser(userId) {
   state.selectedPointId = null;
   state.selectedPinId = null;
   state.hasFittedSelectedUser = false;
+  state.lastUsersSignature = '';
+  state.lastTimelineSignature = '';
   renderUsersList();
   renderAllUsersMarkers();
   await loadSelectedUserTimeline(true);
@@ -532,7 +570,7 @@ async function loadSelectedUserTimeline(shouldFit = false) {
         : state.ephemeralUsersMap.get(uid)?.trackingActive !== false;
   el('adminActiveUserLabel').textContent = userName;
   el('adminTimelineTitle').textContent = `${userName}'s Timeline`;
-  el('adminTimelineMeta').textContent = `${mergedPoints.length} fixes • ${data.date}`;
+  el('adminTimelineMeta').textContent = `${mergedPoints.length} fixes • ${data.date === 'all' ? 'All Days' : data.date}`;
   const headerToggleBtn = el('btnAdminToggleSelectedTrack');
   if (headerToggleBtn) {
     headerToggleBtn.classList.remove('hidden', 'mini-btn-stop', 'mini-btn-start');
@@ -548,10 +586,25 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   );
   if (el('adminStatDistance')) el('adminStatDistance').textContent = formatDistance(displayDist);
 
-  renderSelectedUserPins(mergedPins);
-  renderSelectedUserTimelineFeed(mergedPoints);
-  renderSelectedUserMapPath(mergedPoints, mergedPins, shouldFit);
-  if (state.fullViewMode === 'timeline') renderAdminFullViewContent();
+  const tlSig = JSON.stringify({
+    uid,
+    date: dateParam,
+    ptCount: mergedPoints.length,
+    topId: mergedPoints[0]?.id || '',
+    ptAddressed: mergedPoints.filter((p) => Boolean(p.address)).length,
+    pinCount: mergedPins.length,
+    topPin: mergedPins[0]?.id || '',
+    running: userRunning,
+    selPt: state.selectedPointId || '',
+    selPin: state.selectedPinId || '',
+  });
+  if (shouldFit || tlSig !== state.lastTimelineSignature) {
+    state.lastTimelineSignature = tlSig;
+    renderSelectedUserPins(mergedPins);
+    renderSelectedUserTimelineFeed(mergedPoints);
+    renderSelectedUserMapPath(mergedPoints, mergedPins, shouldFit);
+    if (state.fullViewMode === 'timeline') renderAdminFullViewContent();
+  }
 }
 
 function createAdminPinCardElement(pin, fromFullscreen = false) {
@@ -995,6 +1048,8 @@ function clearSelectedUser() {
   state.selectedUserTimeline = null;
   state.selectedPointId = null;
   state.selectedPinId = null;
+  state.lastUsersSignature = '';
+  state.lastTimelineSignature = '';
   state.keepSelectedPopupOpen = false;
   state.autoPanPopupOnce = false;
   state.hasFittedSelectedUser = false;
@@ -1009,7 +1064,7 @@ function clearSelectedUser() {
   if (el('adminStatPoints')) el('adminStatPoints').textContent = '0';
   if (el('adminStatPins')) el('adminStatPins').textContent = '0';
   if (el('adminStatDistance')) el('adminStatDistance').textContent = '0 m';
-  el('adminUserPins').innerHTML = '';
+  el('adminUserPins').innerHTML = '<div class="empty-mini">Select a user to inspect pinned places.</div>';
   el('adminTimelineFeed').innerHTML = `
     <div class="empty-state">
       <p>Click any user above to inspect their tracked route, pinned places, and exact lat/lng timeline.</p>
@@ -1020,26 +1075,76 @@ function clearSelectedUser() {
   renderAllUsersMarkers();
 }
 
-function shiftDate(delta) {
-  const base = state.activeDate === 'all' ? getTodayDateKey() : state.activeDate;
-  const [y, m, d] = base.split('-').map(Number);
-  const dt = new Date(y, m - 1, d + delta);
-  state.activeDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  el('adminDatePicker').value = state.activeDate;
+function syncAdminDateNavUI() {
+  const picker = el('adminDatePicker');
+  const todayBtn = el('adminTodayDay');
+  const allBtn = el('adminAllDays');
+  const today = getTodayDateKey();
+  const isAll = state.activeDate === 'all';
+  if (picker) {
+    picker.value = isAll ? '' : state.activeDate;
+    picker.classList.toggle('is-all-mode', isAll);
+  }
+  if (todayBtn) todayBtn.classList.toggle('is-active', !isAll && state.activeDate === today);
+  if (allBtn) allBtn.classList.toggle('is-active', isAll);
+}
+
+function setAdminActiveDate(nextDate) {
+  state.activeDate = nextDate || getTodayDateKey();
+  state.selectedPointId = null;
+  syncAdminDateNavUI();
   if (state.selectedUserId) {
     state.hasFittedSelectedUser = false;
     loadSelectedUserTimeline(true);
   }
 }
 
+function shiftDate(delta) {
+  const base = state.activeDate === 'all' ? getTodayDateKey() : state.activeDate;
+  const [y, m, d] = base.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  const next = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  setAdminActiveDate(next);
+}
+
+function invalidateAdminMapSize() {
+  if (state.map && typeof state.map.invalidateSize === 'function') {
+    state.map.invalidateSize({ pan: false });
+  }
+}
+
 function bindEvents() {
-  el('adminDatePicker').value = state.activeDate;
-  el('adminDatePicker').addEventListener('change', (e) => {
-    state.activeDate = e.target.value || getTodayDateKey();
-    if (state.selectedUserId) {
-      state.hasFittedSelectedUser = false;
-      loadSelectedUserTimeline(true);
-    }
+  syncAdminDateNavUI();
+  const handleAdminPickerChange = (e) => {
+    if (!e.target.value) return;
+    setAdminActiveDate(e.target.value);
+  };
+  el('adminDatePicker').addEventListener('change', handleAdminPickerChange);
+  el('adminDatePicker').addEventListener('input', handleAdminPickerChange);
+  initDualSidebarResizers({
+    workspaceSelector: '.workspace',
+    leftSelector: '#adminSidebar',
+    leftResizerId: 'sidebarResizer',
+    rightSelector: '#adminRightSidebar',
+    rightResizerId: 'rightSidebarResizer',
+    mapStageSelector: '.map-stage',
+    defaultLeftWidth: 420,
+    defaultRightWidth: 380,
+    onResize: invalidateAdminMapSize,
+    onCommitWidths: (widths) => state.layoutDesigner?.setWidths(widths),
+  });
+  state.layoutDesigner = initLayoutDesigner({
+    storageKey: 'geotimeline_admin_layout_v1',
+    toggleButtonId: 'btnAdminLayout',
+    containerSelector: '#adminSidebar',
+    rightContainerSelector: '#adminRightSidebar',
+    workspaceSelector: '.workspace',
+    mapControlsSelector: '.map-floating-controls',
+    cloudScope: 'admin',
+    getAuthHeaders: authHeaders,
+    onLayoutChange: () => {
+      setTimeout(invalidateAdminMapSize, 60);
+    },
   });
   const setAdminMenuOpen = (open) => {
     const toggle = el('adminMenuToggle');
@@ -1059,13 +1164,8 @@ function bindEvents() {
 
   el('adminPrevDay').addEventListener('click', () => shiftDate(-1));
   el('adminNextDay').addEventListener('click', () => shiftDate(1));
-  el('adminAllDays').addEventListener('click', () => {
-    state.activeDate = 'all';
-    if (state.selectedUserId) {
-      state.hasFittedSelectedUser = false;
-      loadSelectedUserTimeline(true);
-    }
-  });
+  el('adminTodayDay')?.addEventListener('click', () => setAdminActiveDate(getTodayDateKey()));
+  el('adminAllDays').addEventListener('click', () => setAdminActiveDate('all'));
   el('btnShowAllUsers').addEventListener('click', clearSelectedUser);
   el('btnUsersViewAll')?.addEventListener('click', clearSelectedUser);
   el('btnAdminExpandUsers')?.addEventListener('click', () => openAdminFullView('users'));
@@ -1321,10 +1421,18 @@ async function startAdminPolling() {
   await fetchUsers();
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(async () => {
+    if (document.visibilityState !== 'visible') return;
     await fetchUsers();
     if (state.selectedUserId) await loadSelectedUserTimeline(false);
-  }, 3000);
+  }, 5000);
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && state.authenticated) {
+    fetchUsers();
+    if (state.selectedUserId) loadSelectedUserTimeline(false);
+  }
+});
 
 (async function boot() {
   initMap();
@@ -1333,6 +1441,7 @@ async function startAdminPolling() {
   if (valid) {
     state.authenticated = true;
     el('btnAdminLogout').classList.remove('hidden');
+    state.layoutDesigner?.loadFromCloud();
     await startAdminPolling();
   } else {
     showLoginGate();

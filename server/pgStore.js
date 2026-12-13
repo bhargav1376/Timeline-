@@ -164,6 +164,7 @@ class PgTimelineAdapter {
     let hostUserId = '';
     let deletedUserIds = [];
     let trackingByUser = {};
+    const layouts = {};
     for (const r of metaRes.rows) {
       if (r.key === 'host_user_id' && typeof r.value?.id === 'string') {
         hostUserId = r.value.id;
@@ -171,6 +172,8 @@ class PgTimelineAdapter {
         deletedUserIds = r.value.ids;
       } else if (r.key === 'tracking_by_user' && r.value && typeof r.value === 'object') {
         trackingByUser = r.value;
+      } else if (r.key && r.key.startsWith('layout_') && r.value && typeof r.value === 'object') {
+        layouts[r.key.slice('layout_'.length)] = r.value;
       }
     }
 
@@ -182,6 +185,7 @@ class PgTimelineAdapter {
       hostUserId,
       trackingByUser,
       deletedUserIds,
+      layouts,
     };
   }
 
@@ -306,6 +310,12 @@ class PgTimelineAdapter {
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
             [JSON.stringify({ id: snapshotMeta.hostUserId || '' })]
           );
+        } else if (op.type === 'setLayout') {
+          await client.query(
+            `INSERT INTO gt_meta (key, value) VALUES ($1, $2::jsonb)
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+            [`layout_${op.scope}`, JSON.stringify(op.layout || {})]
+          );
         } else if (op.type === 'addPin') {
           const p = op.pin;
           await client.query(
@@ -365,7 +375,7 @@ class PgTimelineAdapter {
       }
       await client.query('COMMIT');
     } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch(() => { });
       throw err;
     } finally {
       client.release();

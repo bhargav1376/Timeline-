@@ -1,5 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -71,6 +72,8 @@ const state = {
   locationPermissionState: 'unknown',
   trackingActive: true,
   lastBrowserFix: null,
+  lastGpsCallbackAt: 0,
+  lastGeoLookupCoords: null,
   livePosition: null,
   hasCenteredInitially: false,
   config: { googleMapsApiKey: '', useGoogleJsSdk: false },
@@ -88,6 +91,7 @@ const state = {
   profile: null,
   selectedProfileColor: '#2563eb',
   deferredInstallPrompt: null,
+  layoutDesigner: null,
 };
 
 const el = (id) => document.getElementById(id);
@@ -191,9 +195,21 @@ function googleMapsUrl(lat, lng) {
   return `https://www.google.com/maps?q=${Number(lat).toFixed(7)},${Number(lng).toFixed(7)}`;
 }
 
+function findSpatialProximityValue(cacheMap, lat, lng, thresholdDeg) {
+  for (const [key, val] of cacheMap.entries()) {
+    const [kLat, kLng] = key.split(',').map(Number);
+    if (Math.abs(lat - kLat) <= thresholdDeg && Math.abs(lng - kLng) <= thresholdDeg) {
+      return val;
+    }
+  }
+  return undefined;
+}
+
 async function lookupElevation(lat, lng) {
   const key = `${lat.toFixed(3)},${lng.toFixed(3)}`;
   if (state.elevationCache.has(key)) return state.elevationCache.get(key);
+  const nearVal = findSpatialProximityValue(state.elevationCache, lat, lng, 0.0005);
+  if (nearVal !== undefined) return nearVal;
   try {
     const resp = await fetch(`/api/elevation?lat=${lat}&lng=${lng}`);
     if (!resp.ok) return null;
@@ -211,6 +227,8 @@ async function lookupElevation(lat, lng) {
 async function reverseGeocode(lat, lng) {
   const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
   if (state.geocodeCache.has(key)) return state.geocodeCache.get(key);
+  const nearAddr = findSpatialProximityValue(state.geocodeCache, lat, lng, 0.00045);
+  if (nearAddr) return nearAddr;
 
   if (state.config.googleMapsApiKey) {
     try {
@@ -862,13 +880,17 @@ async function persistPoint(pointPayload) {
     userId: state.profile?.id || pointPayload.userId || '',
     userName: state.profile?.name || pointPayload.userName || '',
   };
+  const controller = new AbortController();
+  const timeoutTimer = setTimeout(() => controller.abort(), 5000);
   try {
     const resp = await fetch('/api/points', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
+      signal: controller.signal,
       body: JSON.stringify(payload),
     });
+    clearTimeout(timeoutTimer);
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'Failed to save coordinate');
     if (data.paused === true) {
@@ -884,8 +906,24 @@ async function persistPoint(pointPayload) {
     }
     return data.point;
   } catch (err) {
-    await queuePendingPoint(payload);
-    return payload;
+    clearTimeout(timeoutTimer);
+    const offlineRecord = {
+      ...payload,
+      id: payload.id || `pt_offline_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: payload.timestamp || new Date().toISOString(),
+    };
+    await queuePendingPoint(offlineRecord);
+    if (state.profile?.id) {
+      const uid = state.profile.id;
+      const cached = getUserCacheJson('geotimeline_cache_points', uid, []);
+      setUserCacheJson('geotimeline_cache_points', uid, [offlineRecord, ...cached].slice(0, 350));
+      state.points = [offlineRecord, ...state.points];
+      state.chronologicalPoints = [...state.points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+      renderSummary();
+      renderTimelineFeed();
+      renderMapOverlays();
+    }
+    return offlineRecord;
   }
 }
 
@@ -935,6 +973,7 @@ function hideLocationPermissionGate() {
 }
 
 async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = false } = {}) {
+  state.lastGpsCallbackAt = Date.now();
   state.locationPermissionState = 'granted';
   hideLocationPermissionGate();
   await updateLiveHud(pos, 'Live GPS', forceAdopt);
@@ -1008,15 +1047,21 @@ function startSilentBrowserGps() {
         showLocationPermissionGate('denied');
       }
     },
-    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 }
   );
 
+  // Low-battery staleness watchdog: only polls when visible and watchPosition has been quiet >14s
   if (!state.gpsPollTimer) {
     state.gpsPollTimer = setInterval(() => {
-      if (state.trackingActive && state.locationPermissionState === 'granted') {
+      if (
+        document.visibilityState === 'visible' &&
+        state.trackingActive &&
+        state.locationPermissionState === 'granted' &&
+        Date.now() - (state.lastGpsCallbackAt || 0) > 14000
+      ) {
         captureImmediateGpsFix({ centerMap: false, forceAdopt: false, enforceGateOnDeny: true });
       }
-    }, 4000);
+    }, 15000);
   }
 }
 
@@ -1109,10 +1154,17 @@ async function loadTimeline(silent = false) {
   const dateParam = state.activeDate || 'all';
   const uid = state.profile?.id || '';
   const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
-  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}`, {
+  const deltaQuery = silent
+    ? `&knownCount=${state.points.length}&knownTopId=${encodeURIComponent(state.points[0]?.id || '')}&knownPinCount=${state.pins.length}&knownAddressed=${state.points.filter((p) => Boolean(p.address)).length}`
+    : '';
+  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}${deltaQuery}`, {
     cache: 'no-store',
   });
   const data = await resp.json();
+
+  if (data.userLayout) {
+    state.layoutDesigner?.applyCloudSnapshot(data.userLayout);
+  }
 
   if (uid && data.persistent === true && typeof data.trackingActive === 'boolean') {
     const serverActive = data.trackingActive;
@@ -1136,6 +1188,8 @@ async function loadTimeline(silent = false) {
     }
     await rehydrateUserToContainer();
   }
+
+  if (data.unchanged === true) return;
 
   let nextPoints = data.points || [];
   let nextPins = data.pins || [];
@@ -1736,15 +1790,43 @@ async function savePinModal() {
 
 // ---------------- Date, Theme & Export ----------------
 
+function syncDateNavUI() {
+  const picker = el('datePicker');
+  const todayBtn = el('btnTodayDay');
+  const allBtn = el('btnAllDays');
+  const today = getTodayDateKey();
+  const isAll = state.activeDate === 'all';
+  if (picker) {
+    picker.value = isAll ? '' : state.activeDate;
+    picker.classList.toggle('is-all-mode', isAll);
+  }
+  if (todayBtn) todayBtn.classList.toggle('is-active', !isAll && state.activeDate === today);
+  if (allBtn) allBtn.classList.toggle('is-active', isAll);
+}
+
+function setActiveDate(nextDate) {
+  state.activeDate = nextDate || getTodayDateKey();
+  state.selectedPointId = null;
+  syncDateNavUI();
+  loadTimeline(false);
+}
+
 function shiftDate(deltaDays) {
   const base = state.activeDate === 'all' ? getTodayDateKey() : state.activeDate;
   const [y, m, d] = base.split('-').map(Number);
   const dt = new Date(y, m - 1, d + deltaDays);
   const next = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  state.activeDate = next;
-  el('datePicker').value = next;
-  state.selectedPointId = null;
-  loadTimeline(false);
+  setActiveDate(next);
+}
+
+function invalidateTrackerMapSize() {
+  if (state.mapMode === 'leaflet' && state.map && typeof state.map.invalidateSize === 'function') {
+    state.map.invalidateSize({ pan: false });
+  } else if (state.mapMode === 'google' && state.map && window.google?.maps?.event) {
+    window.google.maps.event.trigger(state.map, 'resize');
+  } else if (state.mapMode === 'canvas') {
+    renderFallbackCanvas();
+  }
 }
 
 function toggleTheme() {
@@ -1758,19 +1840,46 @@ function toggleTheme() {
   }
 }
 
+function getTrackerLayoutStorageKey(userId = state.profile?.id || '') {
+  return userId ? `geotimeline_tracker_layout_u_${userId}` : 'geotimeline_tracker_layout_guest';
+}
+
 function bindEvents() {
-  el('datePicker').value = state.activeDate;
-  el('datePicker').addEventListener('change', (e) => {
-    state.activeDate = e.target.value || getTodayDateKey();
-    state.selectedPointId = null;
-    loadTimeline(false);
-  });
+  syncDateNavUI();
+  const handlePickerChange = (e) => {
+    if (!e.target.value) return;
+    setActiveDate(e.target.value);
+  };
+  el('datePicker').addEventListener('change', handlePickerChange);
+  el('datePicker').addEventListener('input', handlePickerChange);
   el('btnPrevDay').addEventListener('click', () => shiftDate(-1));
   el('btnNextDay').addEventListener('click', () => shiftDate(1));
-  el('btnAllDays').addEventListener('click', () => {
-    state.activeDate = 'all';
-    state.selectedPointId = null;
-    loadTimeline(false);
+  el('btnTodayDay')?.addEventListener('click', () => setActiveDate(getTodayDateKey()));
+  el('btnAllDays').addEventListener('click', () => setActiveDate('all'));
+  initDualSidebarResizers({
+    workspaceSelector: '.workspace',
+    leftSelector: '#trackerSidebar',
+    leftResizerId: 'sidebarResizer',
+    rightSelector: '#trackerRightSidebar',
+    rightResizerId: 'rightSidebarResizer',
+    mapStageSelector: '.map-stage',
+    defaultLeftWidth: 395,
+    defaultRightWidth: 355,
+    onResize: invalidateTrackerMapSize,
+    onCommitWidths: (widths) => state.layoutDesigner?.setWidths(widths),
+  });
+  state.layoutDesigner = initLayoutDesigner({
+    storageKey: getTrackerLayoutStorageKey(),
+    toggleButtonId: 'btnTrackerLayout',
+    containerSelector: '#trackerSidebar',
+    rightContainerSelector: '#trackerRightSidebar',
+    workspaceSelector: '.workspace',
+    mapControlsSelector: '.map-floating-controls',
+    cloudScope: 'tracker',
+    cloudUserId: state.profile?.id || '',
+    onLayoutChange: () => {
+      setTimeout(invalidateTrackerMapSize, 60);
+    },
   });
 
   el('btnCopyCoords').addEventListener('click', () => {
@@ -1827,11 +1936,11 @@ function bindEvents() {
   });
   el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((swatch) => {
     swatch.addEventListener('click', () => {
-    el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
-    swatch.classList.add('selected');
-    state.selectedProfileColor = swatch.getAttribute('data-color') || '#2563eb';
-    updateProfileBadgePreview();
-  });
+      el('profileColorSwatches').querySelectorAll('.color-swatch').forEach((s) => s.classList.remove('selected'));
+      swatch.classList.add('selected');
+      state.selectedProfileColor = swatch.getAttribute('data-color') || '#2563eb';
+      updateProfileBadgePreview();
+    });
   });
   el('btnProfileApplySolid')?.addEventListener('click', () => {
     const col = el('profileCustomColorA')?.value || '#2563eb';
@@ -1863,39 +1972,39 @@ function bindEvents() {
     updateProfileBadgePreview();
   });
   function requestLocationPermissionFromGate() {
-  const btn = el('btnAllowLocationGate');
-  if (!navigator.geolocation) {
-    showLocationPermissionGate('denied', 'Geolocation is unavailable in this browser.');
-    return;
+    const btn = el('btnAllowLocationGate');
+    if (!navigator.geolocation) {
+      showLocationPermissionGate('denied', 'Geolocation is unavailable in this browser.');
+      return;
+    }
+    if (btn) {
+      btn.disabled = true;
+      btn.querySelector('span').textContent = 'Locating Your Device…';
+    }
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const pos = buildGeoPosFromCoords(position);
+        await handleIncomingBrowserFix(pos, { centerMap: true, forceAdopt: true });
+        startSilentBrowserGps();
+        applyTrackingStatusUI();
+        if (btn) btn.disabled = false;
+        showToast('Live location enabled!');
+      },
+      (err) => {
+        if (btn) btn.disabled = false;
+        const msg =
+          err && err.code === 1
+            ? 'Location access was blocked. Allow Location in your browser settings and enable Phone GPS to proceed.'
+            : 'Unable to read GPS signal. Turn on Phone Location / High-Accuracy GPS and tap Retry.';
+        showLocationPermissionGate('denied', msg);
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+    );
   }
-  if (btn) {
-    btn.disabled = true;
-    btn.querySelector('span').textContent = 'Locating Your Device…';
-  }
-  navigator.geolocation.getCurrentPosition(
-    async (position) => {
-      const pos = buildGeoPosFromCoords(position);
-      await handleIncomingBrowserFix(pos, { centerMap: true, forceAdopt: true });
-      startSilentBrowserGps();
-      applyTrackingStatusUI();
-      if (btn) btn.disabled = false;
-      showToast('Live location enabled!');
-    },
-    (err) => {
-      if (btn) btn.disabled = false;
-      const msg =
-        err && err.code === 1
-          ? 'Location access was blocked. Allow Location in your browser settings and enable Phone GPS to proceed.'
-          : 'Unable to read GPS signal. Turn on Phone Location / High-Accuracy GPS and tap Retry.';
-      showLocationPermissionGate('denied', msg);
-    },
-    { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
-  );
-}
 
-el('btnAllowLocationGate')?.addEventListener('click', requestLocationPermissionFromGate);
+  el('btnAllowLocationGate')?.addEventListener('click', requestLocationPermissionFromGate);
 
-el('btnToggleTracking')?.addEventListener('click', toggleTrackingActive);
+  el('btnToggleTracking')?.addEventListener('click', toggleTrackingActive);
 
   el('btnInstallApp').addEventListener('click', triggerAppInstall);
   el('btnCloseInstallModal').addEventListener('click', () => {
@@ -2605,6 +2714,12 @@ async function restoreProfileByUniqueId() {
     stopSilentBrowserGps();
     saveActiveTabProfile(user);
     renderProfileChip();
+    await state.layoutDesigner?.setScope({
+      storageKey: getTrackerLayoutStorageKey(user.id),
+      cloudScope: 'tracker',
+      cloudUserId: user.id,
+      serverLayout: data.userLayout || null,
+    });
     el('profileModal')?.classList.add('hidden');
     showToast(`Restored account: ${user.name} (${user.userCode || user.id})`);
     await syncTrackingStateFromServer();
@@ -2688,17 +2803,23 @@ async function saveProfileModal() {
     state.livePosition = null;
     state.lastBrowserFix = null;
     stopSilentBrowserGps();
+    await state.layoutDesigner?.setScope({
+      storageKey: getTrackerLayoutStorageKey(data.user.id),
+      cloudScope: 'tracker',
+      cloudUserId: data.user.id,
+      serverLayout: null,
+    });
     await syncTrackingStateFromServer();
     await tryAutoStartBrowserGps();
   } else if (state.trackingActive && state.livePosition) {
-    await persistPoint({ ...state.livePosition, source: 'gps' }).catch(() => {});
+    await persistPoint({ ...state.livePosition, source: 'gps' }).catch(() => { });
   }
   await loadTimeline(false);
 }
 
 function initPwaSupport() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js').catch(() => { });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
@@ -2749,9 +2870,14 @@ function openSiteAdminLoginModal() {
 async function submitSiteAdminLogin() {
   const id = el('siteAdminIdInput')?.value.trim() || '';
   const password = el('siteAdminPasswordInput')?.value || '';
+  const btn = el('btnSubmitSiteAdminLogin');
   if (!id || !password) {
     showToast('Enter both Access ID and Password');
     return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
   }
   try {
     const resp = await fetch('/api/admin/login', {
@@ -2761,6 +2887,10 @@ async function submitSiteAdminLogin() {
     });
     const data = await resp.json();
     if (!resp.ok) {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Continue';
+      }
       showToast(data.error || 'Invalid Access ID or Password');
       if (el('siteAdminPasswordInput')) {
         el('siteAdminPasswordInput').value = '';
@@ -2773,6 +2903,10 @@ async function submitSiteAdminLogin() {
     showToast('Signed in — opening console…');
     window.location.href = '/admin';
   } catch {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Continue';
+    }
     showToast('Unable to reach server for sign in');
   }
 }
@@ -2855,6 +2989,9 @@ function initHiddenAdminShortcuts() {
         state.profile = verifyData.user;
         saveActiveTabProfile(verifyData.user);
         renderProfileChip();
+        if (verifyData.userLayout) {
+          state._initialUserLayout = verifyData.userLayout;
+        }
       }
     }
   } catch {
@@ -2864,27 +3001,31 @@ function initHiddenAdminShortcuts() {
   initPwaSupport();
   initHiddenAdminShortcuts();
   bindEvents();
+  if (state._initialUserLayout) {
+    state.layoutDesigner?.applyCloudSnapshot(state._initialUserLayout);
+  }
   await initMap();
-  await syncTrackingStateFromServer();
-  await tryAutoStartBrowserGps();
-  await syncServerLatestFix();
-  await loadTimeline(false);
+  await Promise.all([
+    syncTrackingStateFromServer(),
+    tryAutoStartBrowserGps(),
+    loadTimeline(false),
+  ]);
+  if (!state.livePosition) await syncServerLatestFix();
 
   setInterval(() => {
-    syncServerLatestFix();
-    syncTrackingStateFromServer();
+    if (document.visibilityState !== 'visible') return;
     loadTimeline(true).catch(() => {});
-  }, 2500);
+  }, 6000);
 
   initBackgroundResilience({
     getLatestPoint: () =>
       state.trackingActive && state.livePosition && state.profile?.id
         ? {
-            ...state.livePosition,
-            source: 'gps',
-            userId: state.profile.id,
-            userName: state.profile.name || '',
-          }
+          ...state.livePosition,
+          source: 'gps',
+          userId: state.profile.id,
+          userName: state.profile.name || '',
+        }
         : null,
     onResumeTick: () => {
       syncTrackingStateFromServer();
@@ -2894,7 +3035,7 @@ function initHiddenAdminShortcuts() {
         tryAutoStartBrowserGps();
       }
       syncServerLatestFix();
-      loadTimeline(false).catch(() => {});
+      loadTimeline(false).catch(() => { });
     },
   });
 })();

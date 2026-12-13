@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { URL } = require('node:url');
 
 const { TimelineStorage } = require('./storage');
@@ -66,16 +67,44 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function sendJson(res, statusCode, payload) {
+function sendCompressed(req, res, statusCode, headers, body) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+  const acceptEnc = String(req?.headers?.['accept-encoding'] || '');
+  if (buf.length >= 1024 && /\bgzip\b/i.test(acceptEnc)) {
+    zlib.gzip(buf, { level: 6 }, (err, gz) => {
+      if (err) {
+        res.writeHead(statusCode, headers);
+        res.end(buf);
+        return;
+      }
+      res.writeHead(statusCode, {
+        ...headers,
+        'Content-Encoding': 'gzip',
+        Vary: 'Accept-Encoding',
+      });
+      res.end(gz);
+    });
+    return;
+  }
+  res.writeHead(statusCode, headers);
+  res.end(buf);
+}
+
+function sendJson(res, statusCode, payload, req = null) {
   const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
+  const headers = {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate',
     Pragma: 'no-cache',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Admin-Token',
-  });
+  };
+  if (req && body.length >= 1024) {
+    sendCompressed(req, res, statusCode, headers, body);
+    return;
+  }
+  res.writeHead(statusCode, headers);
   res.end(body);
 }
 
@@ -308,15 +337,17 @@ function createAppHandler(options = {}) {
     return point;
   }
 
-  function buildAdminUsersList() {
+  function buildAdminUsersList(targetUserId = null) {
     const registered = storage.getUsers();
     const allPoints = storage.getPoints();
     const allPins = storage.getPins();
+    const matchesTarget = (uid) => !targetUserId || uid === targetUserId;
 
     const buckets = new Map();
 
     // Seed registered users
     for (const u of Object.values(registered)) {
+      if (!matchesTarget(u.id)) continue;
       buckets.set(u.id, {
         ...u,
         points: [],
@@ -327,6 +358,7 @@ function createAppHandler(options = {}) {
     // Group points by userId (unattributed -> 'local_host')
     for (const pt of allPoints) {
       const uid = pt.userId || 'local_host';
+      if (!matchesTarget(uid)) continue;
       if (!buckets.has(uid)) {
         buckets.set(uid, {
           id: uid,
@@ -343,6 +375,7 @@ function createAppHandler(options = {}) {
 
     for (const pin of allPins) {
       const uid = pin.userId || 'local_host';
+      if (!matchesTarget(uid)) continue;
       if (!buckets.has(uid)) {
         buckets.set(uid, {
           id: uid,
@@ -408,48 +441,34 @@ function createAppHandler(options = {}) {
       if (storage.cloudDirty && storage.hasCloudStore()) {
         await storage.flushToCloud();
       }
-      sendJson(res, statusCode, payload);
+      sendJson(res, statusCode, payload, req);
     };
 
     // API Routes
     if (pathname.startsWith('/api/')) {
       try {
-        if (storage.hasCloudStore()) {
-          await storage.syncFromCloud();
-        }
-        if (req.method === 'GET' && pathname === '/api/health') {
-          await sendApi(200, {
-            ok: true,
-            pointCount: storage.getPoints().length,
-            hostUserId: storage.getHostUserId() || null,
-            googleMapsConfigured: Boolean(googleMapsApiKey),
-            persistent: storage.isPersistentMode(),
-            cloudStoreConfigured: storage.hasCloudStore(),
-            timestamp: new Date().toISOString(),
-          });
+        // Fast-path stateless auth/config routes without waiting on full DB table download
+        if (req.method === 'POST' && pathname === '/api/admin/login') {
+          const { id: expectedId, password: expectedPassword } = getAdminCredentials();
+          const body = await readJsonBody(req);
+          const id = typeof body.id === 'string' ? body.id.trim() : '';
+          const password = typeof body.password === 'string' ? body.password : '';
+          if (!safeEquals(id, expectedId) || !safeEquals(password, expectedPassword)) {
+            sendJson(res, 401, { error: 'Invalid Access ID or Password.' });
+            return;
+          }
+          const token = createAdminToken(expectedId);
+          sendJson(res, 200, { token, adminId: expectedId });
           return;
         }
 
-        if (req.method === 'GET' && pathname === '/api/latest') {
-          let latest = null;
-          if (writeOutputFiles && fs.existsSync(LATEST_FILE)) {
-            try {
-              latest = JSON.parse(fs.readFileSync(LATEST_FILE, 'utf8'));
-            } catch {
-              latest = null;
-            }
+        if (req.method === 'GET' && pathname === '/api/admin/verify') {
+          const session = verifyAdminRequest(req);
+          if (!session) {
+            sendJson(res, 401, { authenticated: false });
+            return;
           }
-          if (!latest) {
-            const pts = storage.getPoints();
-            if (pts.length > 0) {
-              latest = [...pts].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
-            }
-          }
-          if (latest) {
-            latest = { ...latest };
-            await enrichPoint(latest);
-          }
-          sendJson(res, 200, { latest });
+          sendJson(res, 200, { authenticated: true, adminId: session.id });
           return;
         }
 
@@ -518,6 +537,70 @@ function createAppHandler(options = {}) {
           return;
         }
 
+        if (storage.hasCloudStore()) {
+          await storage.syncFromCloud();
+        }
+        if (req.method === 'GET' && pathname === '/api/health') {
+          await sendApi(200, {
+            ok: true,
+            pointCount: storage.getPoints().length,
+            hostUserId: storage.getHostUserId() || null,
+            googleMapsConfigured: Boolean(googleMapsApiKey),
+            persistent: storage.isPersistentMode(),
+            cloudStoreConfigured: storage.hasCloudStore(),
+            timestamp: new Date().toISOString(),
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/latest') {
+          let latest = null;
+          if (writeOutputFiles && fs.existsSync(LATEST_FILE)) {
+            try {
+              latest = JSON.parse(fs.readFileSync(LATEST_FILE, 'utf8'));
+            } catch {
+              latest = null;
+            }
+          }
+          if (!latest) {
+            const pts = storage.getPoints();
+            if (pts.length > 0) {
+              latest = [...pts].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp))[0];
+            }
+          }
+          if (latest) {
+            latest = { ...latest };
+            await enrichPoint(latest);
+          }
+          sendJson(res, 200, { latest });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/api/layout') {
+          const scope = reqUrl.searchParams.get('scope') || 'tracker';
+          const userId = reqUrl.searchParams.get('userId') || '';
+          await sendApi(200, {
+            scope,
+            userId,
+            layout: storage.getLayout(scope, userId),
+            persistent: storage.isPersistentMode(),
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/api/layout') {
+          const body = await readJsonBody(req);
+          const scope = typeof body.scope === 'string' ? body.scope.trim() : 'tracker';
+          const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+          if (scope === 'admin' && !verifyAdminRequest(req)) {
+            sendJson(res, 401, { error: 'Admin authentication required.' });
+            return;
+          }
+          const saved = storage.setLayout(scope, body.layout || {}, userId);
+          await sendApi(200, { scope, userId, layout: saved, persistent: storage.isPersistentMode() });
+          return;
+        }
+
         if (req.method === 'GET' && pathname === '/api/tracking') {
           const userId = reqUrl.searchParams.get('userId') || '';
           await sendApi(200, {
@@ -561,7 +644,12 @@ function createAppHandler(options = {}) {
             });
             return;
           }
-          await sendApi(200, { exists: true, persistent: storage.isPersistentMode(), user });
+          await sendApi(200, {
+            exists: true,
+            persistent: storage.isPersistentMode(),
+            user,
+            userLayout: storage.getLayout('tracker', user.id),
+          });
           return;
         }
 
@@ -581,7 +669,12 @@ function createAppHandler(options = {}) {
           if (isLoopbackRequest(req)) {
             storage.setHostUserId(user.id);
           }
-          await sendApi(200, { exists: true, persistent: storage.isPersistentMode(), user });
+          await sendApi(200, {
+            exists: true,
+            persistent: storage.isPersistentMode(),
+            user,
+            userLayout: storage.getLayout('tracker', user.id),
+          });
           return;
         }
 
@@ -604,30 +697,6 @@ function createAppHandler(options = {}) {
             storage.setHostUserId(user.id);
           }
           await sendApi(201, { user, persistent: storage.isPersistentMode() });
-          return;
-        }
-
-        if (req.method === 'POST' && pathname === '/api/admin/login') {
-          const { id: expectedId, password: expectedPassword } = getAdminCredentials();
-          const body = await readJsonBody(req);
-          const id = typeof body.id === 'string' ? body.id.trim() : '';
-          const password = typeof body.password === 'string' ? body.password : '';
-          if (!safeEquals(id, expectedId) || !safeEquals(password, expectedPassword)) {
-            sendJson(res, 401, { error: 'Invalid Access ID or Password.' });
-            return;
-          }
-          const token = createAdminToken(expectedId);
-          sendJson(res, 200, { token, adminId: expectedId });
-          return;
-        }
-
-        if (req.method === 'GET' && pathname === '/api/admin/verify') {
-          const session = verifyAdminRequest(req);
-          if (!session) {
-            sendJson(res, 401, { authenticated: false });
-            return;
-          }
-          sendJson(res, 200, { authenticated: true, adminId: session.id });
           return;
         }
 
@@ -679,8 +748,8 @@ function createAppHandler(options = {}) {
               : userPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
 
           const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
-          const users = buildAdminUsersList();
-          const userMeta = users.find((u) => u.id === userId) || null;
+          const users = buildAdminUsersList(userId);
+          const userMeta = users[0] || null;
 
           await sendApi(200, {
             user: userMeta,
@@ -924,6 +993,49 @@ function createAppHandler(options = {}) {
               ? allPoints
               : allPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
 
+          let pins = storage.getPins();
+          if (userIdFilter) {
+            pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
+          }
+
+          // Delta check for low-network silent polling
+          const knownCount = Number(reqUrl.searchParams.get('knownCount'));
+          const knownTopId = reqUrl.searchParams.get('knownTopId') || '';
+          const knownPinCount = Number(reqUrl.searchParams.get('knownPinCount'));
+          const knownAddressed = Number(reqUrl.searchParams.get('knownAddressed'));
+          if (reqUrl.searchParams.has('knownCount') && Number.isFinite(knownCount) && Number.isFinite(knownPinCount)) {
+            let newestPtId = '';
+            let newestPtTs = -Infinity;
+            let addressedCount = 0;
+            for (const p of filteredPoints) {
+              if (p.address) addressedCount++;
+              const ts = Date.parse(p.timestamp) || 0;
+              if (ts >= newestPtTs) {
+                newestPtTs = ts;
+                newestPtId = p.id || '';
+              }
+            }
+            if (
+              filteredPoints.length === knownCount &&
+              newestPtId === knownTopId &&
+              pins.length === knownPinCount &&
+              (!reqUrl.searchParams.has('knownAddressed') || addressedCount === knownAddressed)
+            ) {
+              const userExists =
+                !userIdFilter || userIdFilter === 'local_host' || Boolean(storage.getUser(userIdFilter));
+              await sendApi(200, {
+                unchanged: true,
+                date: activeDate,
+                userExists,
+                deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
+                persistent: storage.isPersistentMode(),
+                trackingActive: userIdFilter ? storage.isUserTrackingActive(userIdFilter) : true,
+                userLayout: userIdFilter ? storage.getLayout('tracker', userIdFilter) : null,
+              });
+              return;
+            }
+          }
+
           let mutated = false;
           let externalLookups = 0;
           for (const p of filteredPoints) {
@@ -957,10 +1069,6 @@ function createAppHandler(options = {}) {
           }
 
           const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
-          let pins = storage.getPins();
-          if (userIdFilter) {
-            pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
-          }
           let pinMutated = false;
           for (const pin of pins) {
             if (!pin.address) {
@@ -984,6 +1092,7 @@ function createAppHandler(options = {}) {
             deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
             persistent: storage.isPersistentMode(),
             trackingActive: userIdFilter ? storage.isUserTrackingActive(userIdFilter) : true,
+            userLayout: userIdFilter ? storage.getLayout('tracker', userIdFilter) : null,
             points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
             pins,
             ...timeline,
@@ -1021,7 +1130,7 @@ function createAppHandler(options = {}) {
           pins = [...pins].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
           const resolvedUserName = userIdFilter
             ? storage.getUser(userIdFilter)?.name ||
-              (userIdFilter === 'local_host' ? 'Host Device' : points[0]?.userName || pins[0]?.userName || userIdFilter)
+            (userIdFilter === 'local_host' ? 'Host Device' : points[0]?.userName || pins[0]?.userName || userIdFilter)
             : 'All Users';
           const userSlug = resolvedUserName
             .toLowerCase()
@@ -1144,8 +1253,13 @@ function createAppHandler(options = {}) {
           return;
         }
         const ext = path.extname(filePath).toLowerCase();
-        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-        res.end(content);
+        sendCompressed(
+          req,
+          res,
+          200,
+          { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' },
+          content
+        );
       });
     });
   };

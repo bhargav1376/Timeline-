@@ -67,6 +67,7 @@
         <a class="btn btn-sm btn-ghost" href="#features">Features</a>
         <a class="btn btn-sm btn-ghost" href="#how-it-works">How It Works</a>
         <a class="btn btn-sm btn-ghost" href="#help">Help</a>
+        <button class="btn btn-sm btn-ghost" id="btnLandingLayout" type="button" aria-pressed="false" title="Customize landing page layout">⊞ Customize</button>
         <button class="btn btn-sm btn-ghost" id="btnNavRestoreId" type="button">Login with ID</button>
         <button class="btn btn-sm btn-install btn-install-highlight" id="landingInstallBtn" type="button">
           <span class="install-arrow" aria-hidden="true">⬇</span>
@@ -77,9 +78,9 @@
     </div>
   </header>
 
-  <main class="landing-main">
+  <main class="landing-main" id="landingLayoutContainer">
     <!-- Hero Section -->
-    <section class="hero-grid hero-shell">
+    <section class="hero-grid hero-shell" id="landingHeroGrid" data-layout-item="hero" data-layout-label="Hero &amp; 3D Live Globe" data-layout-required="true">
       <div class="hero-copy page-enter-delay-1">
         <div class="hero-badge">
           <span class="pulse-dot live-blink-dot"></span>
@@ -97,6 +98,7 @@
 
         <div class="hero-metrics-pills">
           <span class="metric-pill">⚡ 2s Live Fix Sync</span>
+          <span class="metric-pill">🎨 Custom Drag &amp; Dock Layout</span>
           <span class="metric-pill">🆔 Unique ID Account Login</span>
           <span class="metric-pill">📊 Excel, CSV, JSON, GPX, KML</span>
           <span class="metric-pill">📱 Installable App</span>
@@ -166,7 +168,7 @@
     </section>
 
     <!-- 3D Feature Cards -->
-    <section class="features-grid" id="features">
+    <section class="features-grid" id="features" data-layout-item="features" data-layout-label="Feature Cards">
       <article class="feature-3d-card">
         <div class="feature-icon">🛰️</div>
         <h3>Zero-Prompt Auto Tracking</h3>
@@ -194,7 +196,7 @@
     </section>
 
     <!-- Deeper Platform Information Strip -->
-    <section class="info-banner-section">
+    <section class="info-banner-section" data-layout-item="info" data-layout-label="Platform Highlights">
       <div class="info-banner-card">
         <div class="info-col">
           <span class="info-eyebrow">BUILT FOR PRECISION</span>
@@ -206,6 +208,10 @@
           </p>
         </div>
         <div class="info-highlights-grid">
+          <div class="info-pill-box">
+            <strong>Custom Drag &amp; Dock Layout</strong>
+            <span>Drag cards anywhere, dock panels Left/Right/Top/Bottom, and save your own workspace layout.</span>
+          </div>
           <div class="info-pill-box">
             <strong>3D Animated Map Pins</strong>
             <span>Click any tracked fix or saved pin for an interactive popup &amp; map highlight.</span>
@@ -227,7 +233,7 @@
     </section>
 
     <!-- How It Works -->
-    <section class="how-section" id="how-it-works">
+    <section class="how-section" id="how-it-works" data-layout-item="how" data-layout-label="How It Works">
       <div class="how-head">
         <h3>How GeoTimeline Works</h3>
         <p class="tiny-meta">Three quick steps from onboarding to your live personal coordinate timeline.</p>
@@ -255,7 +261,7 @@
     </section>
 
     <!-- Help & FAQ Section -->
-    <section class="help-section" id="help">
+    <section class="help-section" id="help" data-layout-item="help" data-layout-label="Help &amp; Quick Guide">
       <div class="how-head">
         <h3>Help &amp; Quick Guide</h3>
         <p class="tiny-meta">Answers for getting the most out of GeoTimeline.</p>
@@ -285,11 +291,17 @@
           <p>Once you create or restore a profile, GeoTimeline remembers your account and opens the Live Tracker
             directly on future visits. Only new or reset users see this welcome page.</p>
         </article>
+        <article class="help-card">
+          <h4>🎨 How do I design my own layout?</h4>
+          <p>Click <strong>⊞ Customize / Layout</strong> in the header on Home, Live Tracker, or Console to drag widgets
+            anywhere, dock the sidebar Left/Right/Top/Bottom, reposition map buttons, or hide/show cards. Your layout
+            saves automatically.</p>
+        </article>
       </div>
     </section>
 
     <!-- Owner & Support Section -->
-    <section class="owner-section" id="owner">
+    <section class="owner-section" id="owner" data-layout-item="owner" data-layout-label="Project Owner &amp; Support">
       <div class="owner-card">
         <div class="owner-left">
           <div class="owner-avatar" aria-hidden="true">BC</div>

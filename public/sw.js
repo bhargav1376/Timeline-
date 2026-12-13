@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geotimeline-shell-v30';
+const CACHE_NAME = 'geotimeline-shell-v37';
 const DB_NAME = 'geotimeline-bg-db';
 const STORE_NAME = 'pendingPoints';
 
@@ -8,6 +8,7 @@ const SHELL_ASSETS = [
   '/landing.css',
   '/landing.js',
   '/bg-tracker.js',
+  '/layout-designer.js',
   '/tracker',
   '/tracker.html',
   '/admin.html',

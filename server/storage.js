@@ -9,6 +9,9 @@ class TimelineStorage {
     this.cloudDirty = false;
     this.pgOps = [];
     this._pgAdapter = null;
+    this._syncInFlight = null;
+    this._lastCloudSyncAt = 0;
+    this._lastDiskWriteAt = 0;
     this.data = {
       points: [],
       places: {},
@@ -17,6 +20,7 @@ class TimelineStorage {
       hostUserId: '',
       trackingByUser: {},
       deletedUserIds: [],
+      layouts: {},
     };
     this._ensureLoaded();
   }
@@ -42,6 +46,7 @@ class TimelineStorage {
         trackingByUser:
           parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
         deletedUserIds: Array.isArray(parsed.deletedUserIds) ? parsed.deletedUserIds : [],
+        layouts: parsed.layouts && typeof parsed.layouts === 'object' ? parsed.layouts : {},
       };
       const seenCodes = new Set();
       for (const u of Object.values(this.data.users)) {
@@ -99,51 +104,76 @@ class TimelineStorage {
     return !process.env.VERCEL || this.hasCloudStore();
   }
 
-  async syncFromCloud() {
+  async syncFromCloud(force = false) {
     const pg = this._getPgAdapter();
-    if (pg) {
-      try {
-        const loaded = await pg.loadAllData();
-        this.data = loaded;
-        this.pgOps = [];
-        this.cloudDirty = false;
-        this._writeLocalDisk();
-        return true;
-      } catch (err) {
-        console.error('[Storage PG sync error]', err.message);
-        return false;
-      }
+    const cfg = pg ? null : this._getCloudConfig();
+    if (!pg && !cfg) return false;
+
+    const now = Date.now();
+    if (!force && !this.cloudDirty && now - this._lastCloudSyncAt < 1200) {
+      return true;
     }
 
-    const cfg = this._getCloudConfig();
-    if (!cfg) return false;
-    try {
-      const resp = await fetch(`${cfg.url}/get/${encodeURIComponent(cfg.key)}`, {
-        headers: { Authorization: `Bearer ${cfg.token}` },
-      });
-      if (!resp.ok) return false;
-      const body = await resp.json();
-      if (!body || !body.result) return false;
-      const parsed = typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
-      if (parsed && typeof parsed === 'object') {
-        this.data = {
-          points: Array.isArray(parsed.points) ? parsed.points : [],
-          places: parsed.places && typeof parsed.places === 'object' ? parsed.places : {},
-          pins: Array.isArray(parsed.pins) ? parsed.pins : [],
-          users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
-          hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
-          trackingByUser:
-            parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
-          deletedUserIds: Array.isArray(parsed.deletedUserIds) ? parsed.deletedUserIds : [],
-        };
-        this.cloudDirty = false;
-        this._writeLocalDisk();
-        return true;
-      }
-    } catch {
-      // Ignore transient cloud sync errors
+    if (this._syncInFlight) {
+      return this._syncInFlight;
     }
-    return false;
+
+    this._syncInFlight = (async () => {
+      if (pg) {
+        try {
+          const loaded = await pg.loadAllData();
+          this.data = loaded;
+          this.pgOps = [];
+          this.cloudDirty = false;
+          this._lastCloudSyncAt = Date.now();
+          if (!process.env.VERCEL && Date.now() - this._lastDiskWriteAt > 5000) {
+            this._writeLocalDisk();
+          }
+          return true;
+        } catch (err) {
+          console.error('[Storage PG sync error]', err.message);
+          return false;
+        }
+      }
+
+      try {
+        const resp = await fetch(`${cfg.url}/get/${encodeURIComponent(cfg.key)}`, {
+          headers: { Authorization: `Bearer ${cfg.token}` },
+        });
+        if (!resp.ok) return false;
+        const body = await resp.json();
+        if (!body || !body.result) return false;
+        const parsed = typeof body.result === 'string' ? JSON.parse(body.result) : body.result;
+        if (parsed && typeof parsed === 'object') {
+          this.data = {
+            points: Array.isArray(parsed.points) ? parsed.points : [],
+            places: parsed.places && typeof parsed.places === 'object' ? parsed.places : {},
+            pins: Array.isArray(parsed.pins) ? parsed.pins : [],
+            users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
+            hostUserId: typeof parsed.hostUserId === 'string' ? parsed.hostUserId : '',
+            trackingByUser:
+              parsed.trackingByUser && typeof parsed.trackingByUser === 'object' ? parsed.trackingByUser : {},
+            deletedUserIds: Array.isArray(parsed.deletedUserIds) ? parsed.deletedUserIds : [],
+            layouts: parsed.layouts && typeof parsed.layouts === 'object' ? parsed.layouts : {},
+          };
+          this.cloudDirty = false;
+          this._lastCloudSyncAt = Date.now();
+          if (!process.env.VERCEL && Date.now() - this._lastDiskWriteAt > 5000) {
+            this._writeLocalDisk();
+          }
+          return true;
+        }
+      } catch {
+        // Ignore transient cloud sync errors
+      }
+      return false;
+    })();
+
+    try {
+      return await this._syncInFlight;
+    } finally {
+      this._syncInFlight = null;
+    }
   }
 
   async seedCloudIfEmpty(localSnapshot) {
@@ -205,6 +235,7 @@ class TimelineStorage {
           trackingByUser: this.data.trackingByUser || {},
         });
         this.cloudDirty = this.pgOps.length > 0;
+        this._lastCloudSyncAt = Date.now();
         return true;
       } catch (err) {
         this.pgOps.unshift(...ops);
@@ -242,6 +273,7 @@ class TimelineStorage {
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
+    this._lastDiskWriteAt = Date.now();
     const content = JSON.stringify(this.data, null, 2);
     const tmpPath = `${this.filePath}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`;
     fs.writeFileSync(tmpPath, content, 'utf8');
@@ -642,6 +674,41 @@ class TimelineStorage {
       this._persist();
     }
     return removed;
+  }
+
+  _normalizeLayoutScope(scope = 'tracker', userId = '') {
+    const cleanScope = ['tracker', 'admin', 'landing'].includes(scope) ? scope : 'tracker';
+    if (cleanScope === 'tracker' && typeof userId === 'string' && userId.trim()) {
+      return `tracker:${userId.trim().slice(0, 80)}`;
+    }
+    return cleanScope;
+  }
+
+  getLayout(scope = 'tracker', userId = '') {
+    const key = this._normalizeLayoutScope(scope, userId);
+    const layouts = this.data.layouts || {};
+    return layouts[key] || null;
+  }
+
+  setLayout(scope = 'tracker', layoutObj = {}, userId = '') {
+    const key = this._normalizeLayoutScope(scope, userId);
+    if (!this.data.layouts || typeof this.data.layouts !== 'object') {
+      this.data.layouts = {};
+    }
+    const sanitized =
+      layoutObj && typeof layoutObj === 'object'
+        ? {
+            ...layoutObj,
+            updatedAt:
+              typeof layoutObj.updatedAt === 'string' && layoutObj.updatedAt
+                ? layoutObj.updatedAt
+                : new Date().toISOString(),
+          }
+        : null;
+    this.data.layouts[key] = sanitized;
+    this.pgOps.push({ type: 'setLayout', scope: key, layout: sanitized });
+    this._persist();
+    return sanitized;
   }
 }
 
