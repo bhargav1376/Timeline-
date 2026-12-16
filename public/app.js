@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=43';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=46';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -166,7 +166,6 @@ function restartTrackerPollTimer() {
   const pollMs = getTrackerPollIntervalMs();
   state.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    syncTrackingStateFromServer().catch(() => {});
     loadTimeline(true).catch(() => {});
   }, pollMs);
 }
@@ -228,9 +227,10 @@ function hideToast() {
   el('toast')?.classList.add('hidden');
 }
 
-function showConfirmPop(msg) {
+function showConfirmPop(msg, options = {}) {
   return new Promise((resolve) => {
     const box = el('confirmToast');
+    const titleEl = el('confirmToastTitle');
     const msgEl = el('confirmToastMsg');
     const okBtn = el('confirmToastOkBtn');
     const cancelBtn = el('confirmToastCancelBtn');
@@ -240,22 +240,43 @@ function showConfirmPop(msg) {
       return;
     }
     hideToast();
+    const isLogout = options.mode === 'logout';
+    box.classList.remove('is-confirming-yes', 'is-confirming-no', 'is-logout-mode');
+    if (isLogout) box.classList.add('is-logout-mode');
+    if (titleEl) titleEl.textContent = options.title || (isLogout ? 'Sign Out' : 'Confirm Delete');
+    okBtn.textContent = options.confirmText || (isLogout ? 'Yes, Logout' : 'Yes, Delete');
+    cancelBtn.textContent = options.cancelText || 'No';
+    okBtn.classList.toggle('btn-toast-danger', !isLogout);
+    okBtn.classList.toggle('btn-primary', isLogout);
     msgEl.textContent = msg;
     box.classList.remove('hidden');
 
-    const cleanup = (result) => {
-      box.classList.add('hidden');
+    let settled = false;
+    const finish = (result, animClass) => {
+      if (settled) return;
+      settled = true;
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       closeBtn.removeEventListener('click', onCancel);
-      resolve(result);
+      box.removeEventListener('click', onBackdropClick);
+      box.classList.add(animClass);
+      const delay = result ? 420 : 270;
+      setTimeout(() => {
+        box.classList.add('hidden');
+        box.classList.remove('is-confirming-yes', 'is-confirming-no', 'is-logout-mode');
+        resolve(result);
+      }, delay);
     };
-    const onOk = () => cleanup(true);
-    const onCancel = () => cleanup(false);
+    const onOk = () => finish(true, 'is-confirming-yes');
+    const onCancel = () => finish(false, 'is-confirming-no');
+    const onBackdropClick = (e) => {
+      if (e.target === box) onCancel();
+    };
 
     okBtn.addEventListener('click', onOk);
     cancelBtn.addEventListener('click', onCancel);
     closeBtn.addEventListener('click', onCancel);
+    box.addEventListener('click', onBackdropClick);
   });
 }
 
@@ -925,30 +946,31 @@ async function updateLiveHud(pos, statusLabel = 'Live Auto-Track', forceAdopt = 
 
   updateLiveMapMarker(state.livePosition);
 
-  // Resolve real Altitude when GPS reports null or 0
+  // Instant HUD values first; enrich elevation & street address in background without blocking GPS saves
   if (pos.altitude !== null && pos.altitude !== undefined && Number(pos.altitude) > 0) {
     el('detailAlt').textContent = `${Number(pos.altitude).toFixed(1)} m`;
   } else {
-    const elev = await lookupElevation(pos.lat, pos.lng);
-    if (elev !== null) {
-      state.livePosition.altitude = elev;
-      el('detailAlt').textContent = `${elev.toFixed(1)} m`;
-    } else if (pos.altitude !== null && pos.altitude !== undefined) {
-      el('detailAlt').textContent = `${Number(pos.altitude).toFixed(1)} m`;
-    } else {
-      el('detailAlt').textContent = 'Unavailable';
-    }
+    lookupElevation(pos.lat, pos.lng).then((elev) => {
+      if (elev !== null) {
+        if (state.livePosition) state.livePosition.altitude = elev;
+        if (el('detailAlt')) el('detailAlt').textContent = `${elev.toFixed(1)} m`;
+      } else if (pos.altitude !== null && pos.altitude !== undefined) {
+        if (el('detailAlt')) el('detailAlt').textContent = `${Number(pos.altitude).toFixed(1)} m`;
+      } else if (el('detailAlt')) {
+        el('detailAlt').textContent = 'Unavailable';
+      }
+    }).catch(() => {});
   }
 
-  // Resolve place name silently if missing
   if (pos.address) {
     el('detailAddress').textContent = pos.address;
   } else {
-    const addr = await reverseGeocode(pos.lat, pos.lng);
-    if (addr) {
-      state.livePosition.address = addr;
-      el('detailAddress').textContent = addr;
-    }
+    reverseGeocode(pos.lat, pos.lng).then((addr) => {
+      if (addr) {
+        if (state.livePosition) state.livePosition.address = addr;
+        if (el('detailAddress')) el('detailAddress').textContent = addr;
+      }
+    }).catch(() => {});
   }
 }
 
@@ -1075,10 +1097,50 @@ async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = f
   if (changed && (forceAdopt || intervalDue)) {
     if (state.livePosition?.altitude) pos.altitude = state.livePosition.altitude;
     if (state.livePosition?.address) pos.address = state.livePosition.address;
-    await persistPoint({ ...pos, source: 'gps' });
     state.lastBrowserFix = pos;
     state.lastFixRecordedAt = Date.now();
-    await loadTimeline(false);
+
+    // Instant optimistic timeline render so new coordinates appear immediately without waiting for network
+    const uid = state.profile?.id || '';
+    const tempId = `pt_opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const optimisticPt = {
+      ...pos,
+      id: tempId,
+      source: 'gps',
+      userId: uid,
+      userName: state.profile?.name || '',
+    };
+    const matchesSelectedDay =
+      state.activeDate === 'all' || getLocalDateStr(optimisticPt.timestamp) === state.activeDate;
+    if (matchesSelectedDay) {
+      state.points = [optimisticPt, ...(state.points || [])];
+      state.chronologicalPoints = [...state.points].sort(
+        (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+      );
+      if (uid) {
+        const cached = getUserCacheJson('geotimeline_cache_points', uid, []);
+        setUserCacheJson('geotimeline_cache_points', uid, [optimisticPt, ...cached].slice(0, 350));
+      }
+      renderSummary();
+      renderTimelineFeed();
+      renderMapOverlays();
+    }
+
+    persistPoint({ ...pos, source: 'gps' })
+      .then((savedPt) => {
+        if (savedPt && savedPt.id) {
+          const idx = state.points.findIndex((p) => p.id === tempId);
+          if (idx >= 0) {
+            state.points[idx] = savedPt;
+            state.chronologicalPoints = [...state.points].sort(
+              (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+            );
+            renderTimelineFeed();
+          }
+        }
+        return loadTimeline(true);
+      })
+      .catch(() => {});
   }
 }
 
@@ -1246,16 +1308,55 @@ async function loadTimeline(silent = false) {
   const dateParam = state.activeDate || 'all';
   const uid = state.profile?.id || '';
   const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
+  const tzQuery = `&tzOffset=${new Date().getTimezoneOffset()}`;
   const deltaQuery = silent
     ? `&knownCount=${state.points.length}&knownTopId=${encodeURIComponent(state.points[0]?.id || '')}&knownPinCount=${state.pins.length}&knownAddressed=${state.points.filter((p) => Boolean(p.address)).length}`
     : '';
-  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}${deltaQuery}`, {
+  const resp = await fetch(`/api/timeline?date=${encodeURIComponent(dateParam)}${userQuery}${tzQuery}${deltaQuery}`, {
     cache: 'no-store',
   });
   const data = await resp.json();
 
   if (data.userLayout) {
     state.layoutDesigner?.applyCloudSnapshot(data.userLayout);
+  }
+
+  if (data.user && state.profile && (data.user.name !== state.profile.name || (data.user.contact || '') !== (state.profile.contact || '') || (data.user.avatarColor || '') !== (state.profile.avatarColor || ''))) {
+    state.profile = { ...state.profile, ...data.user };
+    saveActiveTabProfile(state.profile);
+    renderProfileChip();
+  }
+
+  if (Number.isFinite(Number(data.trackIntervalSec)) && Number(data.trackIntervalSec) >= 1) {
+    const srvSec = Math.min(86400, Math.max(1, Math.round(Number(data.trackIntervalSec))));
+    if (state.trackerSettings.trackIntervalSec !== srvSec) {
+      state.trackerSettings.trackIntervalSec = srvSec;
+      saveTrackerSettings();
+      restartSilentBrowserGps();
+      restartTrackerPollTimer();
+    }
+  }
+
+  if (data.settings && typeof data.settings === 'object') {
+    let settingsMutated = false;
+    if (data.settings.mapLayer && data.settings.mapLayer !== state.trackerSettings.mapLayer) {
+      state.trackerSettings.mapLayer = data.settings.mapLayer;
+      settingsMutated = true;
+      const layerSel = el('leafletLayerSelect');
+      if (layerSel && layerSel.value !== data.settings.mapLayer) {
+        layerSel.value = data.settings.mapLayer;
+        layerSel.dispatchEvent(new Event('change'));
+      }
+    }
+    if (typeof data.settings.toastsEnabled === 'boolean' && data.settings.toastsEnabled !== state.trackerSettings.toastsEnabled) {
+      state.trackerSettings.toastsEnabled = data.settings.toastsEnabled;
+      settingsMutated = true;
+    }
+    if (data.settings.theme && ['dark', 'light'].includes(data.settings.theme) && data.settings.theme !== state.theme) {
+      state.theme = data.settings.theme === 'dark' ? 'light' : 'dark';
+      toggleTheme();
+    }
+    if (settingsMutated) saveTrackerSettings();
   }
 
   if (uid && data.persistent === true && typeof data.trackingActive === 'boolean') {
@@ -1455,7 +1556,8 @@ async function clearTimelineDay() {
     for (const p of state.points) markUserDeletedId(uid, 'points', p.id);
   }
   const userQuery = uid ? `&userId=${encodeURIComponent(uid)}` : '';
-  const query = `${state.activeDate === 'all' ? 'all=true' : `date=${encodeURIComponent(state.activeDate)}`}${userQuery}`;
+  const tzQuery = `&tzOffset=${new Date().getTimezoneOffset()}`;
+  const query = `${state.activeDate === 'all' ? 'all=true' : `date=${encodeURIComponent(state.activeDate)}`}${userQuery}${tzQuery}`;
   const resp = await fetch(`/api/points?${query}`, { method: 'DELETE' });
   if (resp.ok) {
     state.selectedPointId = null;
@@ -1884,6 +1986,7 @@ async function savePinModal() {
 
 function syncDateNavUI() {
   const picker = el('datePicker');
+  const overlay = el('dateAllOverlay');
   const todayBtn = el('btnTodayDay');
   const allBtn = el('btnAllDays');
   const today = getTodayDateKey();
@@ -1892,6 +1995,7 @@ function syncDateNavUI() {
     picker.value = isAll ? '' : state.activeDate;
     picker.classList.toggle('is-all-mode', isAll);
   }
+  if (overlay) overlay.classList.toggle('hidden', !isAll);
   if (todayBtn) todayBtn.classList.toggle('is-active', !isAll && state.activeDate === today);
   if (allBtn) allBtn.classList.toggle('is-active', isAll);
 }
@@ -1991,13 +2095,20 @@ function bindEvents() {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (!el('profileModal')?.classList.contains('hidden') && state.profile?.id) {
+      state.creatingNewProfile = false;
+      el('profileModal')?.classList.add('hidden');
+      return;
+    }
     if (state.fullViewMode) closeFullViewModal();
     else if (state.selectedPointId || state.selectedPinId) clearAllSelections();
   });
   el('btnProfile').addEventListener('click', openProfileModal);
   el('tabProfileCreateBtn')?.addEventListener('click', () => setProfileModalTab('create'));
   el('tabProfileRestoreBtn')?.addEventListener('click', () => setProfileModalTab('restore'));
-  el('btnCancelRestoreModal')?.addEventListener('click', () => {
+  el('btnTopCloseProfileModal')?.addEventListener('click', () => {
+    if (!state.profile?.id) return;
+    state.creatingNewProfile = false;
     el('profileModal')?.classList.add('hidden');
   });
   el('btnRestoreProfileById')?.addEventListener('click', restoreProfileByUniqueId);
@@ -2010,7 +2121,7 @@ function bindEvents() {
     el('profileContactInput').value = '';
     const idBadge = el('profileIdBadge');
     if (idBadge) {
-      idBadge.textContent = 'Creating brand-new unique user account';
+      idBadge.innerHTML = '<span class="tiny-meta" style="color:#60a5fa;">Creating brand-new unique user account</span>';
       idBadge.classList.remove('hidden');
     }
     el('btnSwitchNewProfile')?.classList.add('hidden');
@@ -2021,10 +2132,6 @@ function bindEvents() {
   el('btnEditProfileMode')?.addEventListener('click', () => {
     setProfileEditingMode(true);
     el('profileNameInput')?.focus();
-  });
-  el('btnCancelProfileModal').addEventListener('click', () => {
-    state.creatingNewProfile = false;
-    el('profileModal').classList.add('hidden');
   });
   el('btnSaveProfileModal').addEventListener('click', saveProfileModal);
   el('profileNameInput').addEventListener('input', updateProfileBadgePreview);
@@ -2236,11 +2343,7 @@ function bindEvents() {
     if (el('settingsUserName')) {
       el('settingsUserName').textContent = state.profile?.name || 'Guest Profile';
     }
-    if (el('settingsUserIdText')) {
-      el('settingsUserIdText').textContent = state.profile?.userCode
-        ? `${state.profile.userCode} • ${state.profile.id}`
-        : state.profile?.id || 'No active profile';
-    }
+    renderStackedIdsBox(el('settingsUserIdsBox'), state.profile);
     renderTrackerIntervalUI(false);
     if (el('settingsMapLayerSelect')) {
       el('settingsMapLayerSelect').value =
@@ -2334,6 +2437,11 @@ function bindEvents() {
     closeTrackerSettingsModal();
     showToast('Layout reset to default.', { force: true });
   });
+  el('btnSettingsDeleteProfile')?.addEventListener('click', () => {
+    closeTrackerSettingsModal();
+    deleteOwnProfile();
+  });
+  el('btnTrackerLogout')?.addEventListener('click', logoutUserSession);
 
   el('btnExportMenu')?.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2543,7 +2651,7 @@ async function syncServerLatestFix() {
 async function exportTimeline(format) {
   const datePart = state.activeDate || 'all';
   const userQuery = state.profile?.id ? `&userId=${encodeURIComponent(state.profile.id)}` : '';
-  const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}`;
+  const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}&tzOffset=${new Date().getTimezoneOffset()}`;
   const extMap = {
     excel: 'xls',
     xls: 'xls',
@@ -2946,23 +3054,135 @@ function handleDeletedUserRedirect() {
   window.location.replace('/');
 }
 
+async function logoutUserSession() {
+  if (!state.profile?.id) return;
+  const confirmed = await showConfirmPop(
+    `Sign out of "${state.profile.name}"? You can log back in anytime using your Unique ID (${state.profile.userCode || state.profile.id}).`,
+    { title: 'Sign Out', confirmText: 'Yes, Logout', cancelText: 'Stay', mode: 'logout' }
+  );
+  if (!confirmed) return;
+  stopSilentBrowserGps();
+  state.profile = null;
+  state.points = [];
+  state.pins = [];
+  try {
+    sessionStorage.removeItem(PROFILE_STORAGE_KEY);
+    localStorage.removeItem(PROFILE_STORAGE_KEY);
+  } catch {
+    // Ignore storage error
+  }
+  window.location.replace('/');
+}
+
+async function deleteOwnProfile() {
+  const uid = state.profile?.id;
+  if (!uid) return;
+  const confirmed = await showConfirmPop(
+    `Permanently delete "${state.profile.name}" (${state.profile.userCode || uid}) and all your tracked coordinates and pins? This cannot be undone.`,
+    { title: 'Delete Profile', confirmText: 'Yes, Delete', cancelText: 'No', mode: 'delete' }
+  );
+  if (!confirmed) return;
+  try {
+    await fetch(`/api/users/${encodeURIComponent(uid)}`, { method: 'DELETE' });
+  } catch {
+    // Proceed with local cleanup even if offline
+  }
+  handleDeletedUserRedirect();
+}
+
+function getContrastTextColor(bgColor) {
+  const str = String(bgColor || '#2563eb').trim().toLowerCase();
+  if (str === 'white' || str === '#fff' || str === '#ffffff') return '#0f172a';
+  const colors = [];
+  for (const m of str.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+    let hex = m[1];
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    colors.push([
+      parseInt(hex.slice(0, 2), 16),
+      parseInt(hex.slice(2, 4), 16),
+      parseInt(hex.slice(4, 6), 16),
+    ]);
+  }
+  for (const m of str.matchAll(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi)) {
+    colors.push([Number(m[1]), Number(m[2]), Number(m[3])]);
+  }
+  if (colors.length === 0) return '#ffffff';
+  const avgLum =
+    colors.reduce((sum, [r, g, b]) => sum + (0.299 * r + 0.587 * g + 0.114 * b), 0) / colors.length;
+  return avgLum >= 175 ? '#0f172a' : '#ffffff';
+}
+
+const COPY_ID_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+
+function renderStackedIdsBox(container, user) {
+  if (!container) return;
+  if (!user?.id) {
+    container.innerHTML = '<span class="tiny-meta">No active profile</span>';
+    return;
+  }
+  const code = user.userCode || `BA-${user.id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
+  const items = [code, user.id];
+  container.innerHTML = '';
+  for (const val of items) {
+    const row = document.createElement('div');
+    row.className = 'id-stack-row';
+    const textSpan = document.createElement('span');
+    textSpan.className = 'id-stack-val';
+    textSpan.textContent = val;
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn-copy-coord-icon';
+    copyBtn.title = `Copy ${val}`;
+    copyBtn.setAttribute('aria-label', `Copy ${val}`);
+    copyBtn.innerHTML = COPY_ID_SVG;
+    copyBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast(`Copied ${val}`, { force: true });
+      } catch {
+        showToast(val, { force: true });
+      }
+    });
+    row.appendChild(textSpan);
+    row.appendChild(copyBtn);
+    container.appendChild(row);
+  }
+}
+
+function formatShortName(name, maxVisible = 7) {
+  const clean = String(name || '').trim();
+  if (!clean) return 'User';
+  return clean.length > maxVisible ? `${clean.slice(0, maxVisible)}...` : clean;
+}
+
 function renderProfileChip() {
   const dot = el('profileAvatarDot');
   const label = el('profileNameChip');
   const btn = el('btnProfile');
+  const logoutBtn = el('btnTrackerLogout');
+  const delProfileBtn = el('btnSettingsDeleteProfile');
   if (!dot || !label) return;
+  const isLoggedIn = Boolean(state.profile?.id && state.profile?.name);
+  if (logoutBtn) logoutBtn.classList.toggle('hidden', !isLoggedIn);
+  if (delProfileBtn) delProfileBtn.classList.toggle('hidden', !isLoggedIn);
   if (state.profile?.name) {
-    dot.textContent = state.profile.name.trim()[0].toUpperCase();
+    const bg = state.profile.avatarColor || '#2563eb';
+    const fullName = String(state.profile.name).trim();
+    dot.textContent = fullName[0].toUpperCase();
     dot.classList.remove('is-two-char');
-    dot.style.background = state.profile.avatarColor || '#2563eb';
-    label.textContent = state.profile.name;
-    if (btn && state.profile.userCode) {
-      btn.title = `${state.profile.name} (${state.profile.userCode})`;
+    dot.style.background = bg;
+    dot.style.color = getContrastTextColor(bg);
+    label.textContent = formatShortName(fullName, 7);
+    label.title = fullName;
+    if (btn) {
+      btn.title = state.profile.userCode ? `${fullName} (${state.profile.userCode})` : fullName;
     }
   } else {
     dot.textContent = 'BA';
     dot.classList.add('is-two-char');
     dot.style.background = '#64748b';
+    dot.style.color = '#ffffff';
     label.textContent = 'Set Profile';
   }
 }
@@ -2994,6 +3214,7 @@ function updateProfileBadgePreview() {
     dot.textContent = typedName ? typedName[0].toUpperCase() : 'BA';
     dot.classList.toggle('is-two-char', !typedName);
     dot.style.background = colorVal;
+    dot.style.color = getContrastTextColor(colorVal);
   }
   const isGrad = String(colorVal).includes('gradient');
   el('btnProfileApplySolid')?.classList.toggle('is-active', !isGrad);
@@ -3124,10 +3345,10 @@ function openProfileModal() {
   const idBadge = el('profileIdBadge');
   if (idBadge) {
     if (state.profile?.id) {
-      const code = state.profile.userCode || `BA-${state.profile.id.replace(/^usr_/i, '').slice(0, 6).toUpperCase()}`;
-      idBadge.textContent = `Unique ID: ${code} (${state.profile.id})`;
+      renderStackedIdsBox(idBadge, state.profile);
       idBadge.classList.remove('hidden');
     } else {
+      idBadge.innerHTML = '';
       idBadge.classList.add('hidden');
     }
   }
@@ -3135,9 +3356,9 @@ function openProfileModal() {
   if (newBtn) {
     newBtn.classList.toggle('hidden', !state.profile?.id);
   }
-  const cancelBtn = el('btnCancelProfileModal');
-  if (cancelBtn) {
-    cancelBtn.classList.toggle('hidden', !state.profile?.id);
+  const topCloseBtn = el('btnTopCloseProfileModal');
+  if (topCloseBtn) {
+    topCloseBtn.classList.toggle('hidden', !state.profile?.id);
   }
   const startEditable = !state.profile?.id;
   setProfileEditingMode(startEditable);
@@ -3148,7 +3369,7 @@ function openProfileModal() {
 }
 
 async function saveProfileModal() {
-  const name = el('profileNameInput').value.trim();
+  const name = el('profileNameInput').value.trim().slice(0, 15);
   if (name.length < 3) {
     showToast('Profile name must be at least 3 characters');
     el('profileNameInput').focus();
@@ -3356,9 +3577,15 @@ function initHiddenAdminShortcuts() {
 // ---------------- Boot ----------------
 
 (async function boot() {
+  window.addEventListener('pageshow', (e) => {
+    const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY) || localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!raw || e.persisted && !raw) {
+      window.location.replace('/');
+    }
+  });
   loadProfileFromStorage();
   if (!state.profile?.id || !state.profile?.name) {
-    // New user -> show the onboarding Landing Page to create profile
+    // New or logged-out user -> show the onboarding Landing Page
     const path = window.location.pathname || '/';
     if (path !== '/' && path !== '/index.html') {
       window.location.replace('/');
@@ -3366,40 +3593,57 @@ function initHiddenAdminShortcuts() {
     }
   }
 
-  try {
-    const verifyResp = await fetch(`/api/users/${encodeURIComponent(state.profile.id)}`);
-    if (verifyResp.status === 404) {
-      const errData = await verifyResp.json().catch(() => ({}));
-      if (errData.deleted === true || errData.persistent === true) {
-        handleDeletedUserRedirect();
-        return;
-      }
-      await rehydrateUserToContainer();
-    } else if (verifyResp.ok) {
-      const verifyData = await verifyResp.json();
-      if (verifyData.user) {
-        state.profile = verifyData.user;
-        saveActiveTabProfile(verifyData.user);
-        renderProfileChip();
-        if (verifyData.userLayout) {
-          state._initialUserLayout = verifyData.userLayout;
-        }
-      }
-    }
-  } catch {
-    // Continue offline if server temporarily unreachable
-  }
-
   initPwaSupport();
   initHiddenAdminShortcuts();
   bindEvents();
-  if (state._initialUserLayout) {
-    state.layoutDesigner?.applyCloudSnapshot(state._initialUserLayout);
+
+  // Instant optimistic hydration from localStorage cache so coordinates show immediately before network returns
+  if (state.profile?.id) {
+    const cachedPts = getUserCacheJson('geotimeline_cache_points', state.profile.id, []);
+    const cachedPins = getUserCacheJson('geotimeline_cache_pins', state.profile.id, []);
+    if (cachedPts.length > 0 || cachedPins.length > 0) {
+      const filtered = state.activeDate === 'all'
+        ? cachedPts
+        : cachedPts.filter((p) => getLocalDateStr(p.timestamp) === state.activeDate);
+      state.points = filtered;
+      state.chronologicalPoints = [...filtered].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+      state.pins = cachedPins;
+      renderSummary();
+      renderPinsList();
+      renderTimelineFeed();
+    }
   }
+
+  const verifyUserPromise = fetch(`/api/users/${encodeURIComponent(state.profile.id)}`)
+    .then(async (verifyResp) => {
+      if (verifyResp.status === 404) {
+        const errData = await verifyResp.json().catch(() => ({}));
+        if (errData.deleted === true || errData.persistent === true) {
+          handleDeletedUserRedirect();
+          return false;
+        }
+        await rehydrateUserToContainer();
+      } else if (verifyResp.ok) {
+        const verifyData = await verifyResp.json();
+        if (verifyData.user) {
+          state.profile = verifyData.user;
+          saveActiveTabProfile(verifyData.user);
+          renderProfileChip();
+          if (verifyData.userLayout) {
+            state.layoutDesigner?.applyCloudSnapshot(verifyData.userLayout);
+          }
+        }
+      }
+      return true;
+    })
+    .catch(() => true);
+
   if (state.trackerSettings?.mapLayer && el('leafletLayerSelect')) {
     el('leafletLayerSelect').value = state.trackerSettings.mapLayer;
   }
   await initMap();
+  const ok = await verifyUserPromise;
+  if (ok === false) return;
   await Promise.all([
     syncTrackingStateFromServer(),
     tryAutoStartBrowserGps(),

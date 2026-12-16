@@ -110,7 +110,8 @@ class TimelineStorage {
     if (!pg && !cfg) return false;
 
     const now = Date.now();
-    if (!force && !this.cloudDirty && now - this._lastCloudSyncAt < 1200) {
+    const minCooldownMs = process.env.VERCEL ? 2500 : 12000;
+    if (!force && !this.cloudDirty && this._lastCloudSyncAt > 0 && now - this._lastCloudSyncAt < minCooldownMs) {
       return true;
     }
 
@@ -485,7 +486,7 @@ class TimelineStorage {
         userCode: clean === 'local_host' ? 'HOST' : undefined,
         name:
           typeof updates.name === 'string' && updates.name.trim().length >= 3
-            ? updates.name.trim()
+            ? updates.name.trim().slice(0, 15)
             : clean === 'local_host'
               ? 'Host Device'
               : 'User',
@@ -497,7 +498,7 @@ class TimelineStorage {
     }
 
     if (typeof updates.name === 'string' && updates.name.trim().length >= 3) {
-      existing.name = updates.name.trim().slice(0, 80);
+      existing.name = updates.name.trim().slice(0, 15);
     }
     if (typeof updates.contact === 'string') {
       existing.contact = updates.contact.trim().slice(0, 120);
@@ -561,7 +562,7 @@ class TimelineStorage {
     const record = {
       id,
       userCode,
-      name: String(input.name || existing.name || 'User').trim().slice(0, 80),
+      name: String(input.name || existing.name || 'User').trim().slice(0, 15),
       contact: String(input.contact ?? existing.contact ?? '').trim().slice(0, 120),
       avatarColor: String(input.avatarColor || existing.avatarColor || fallbackColor).slice(0, 140),
       trackingActive:
@@ -797,12 +798,12 @@ class TimelineStorage {
     const sanitized =
       layoutObj && typeof layoutObj === 'object'
         ? {
-            ...layoutObj,
-            updatedAt:
-              typeof layoutObj.updatedAt === 'string' && layoutObj.updatedAt
-                ? layoutObj.updatedAt
-                : new Date().toISOString(),
-          }
+          ...layoutObj,
+          updatedAt:
+            typeof layoutObj.updatedAt === 'string' && layoutObj.updatedAt
+              ? layoutObj.updatedAt
+              : new Date().toISOString(),
+        }
         : null;
     this.data.layouts[key] = sanitized;
     this.pgOps.push({ type: 'setLayout', scope: key, layout: sanitized });

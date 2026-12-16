@@ -16,7 +16,7 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=43" />
+  <link rel="stylesheet" href="/styles.css?v=46" />
 </head>
 <body>
   <div class="app-shell">
@@ -72,7 +72,10 @@
       <!-- Date Switcher -->
       <div class="date-nav">
         <button type="button" class="btn btn-icon" id="btnPrevDay" title="Previous day" aria-label="Previous day">‹</button>
-        <input type="date" id="datePicker" aria-label="Select timeline date" />
+        <div class="date-input-wrap">
+          <input type="date" id="datePicker" aria-label="Select timeline date" />
+          <span class="date-all-overlay hidden" id="dateAllOverlay">All Days</span>
+        </div>
         <button type="button" class="btn btn-icon" id="btnNextDay" title="Next day" aria-label="Next day">›</button>
         <button type="button" class="btn btn-sm btn-all-days is-active" id="btnTodayDay" title="Jump to today's timeline">Today</button>
         <button type="button" class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
@@ -120,6 +123,7 @@
               <button type="button" data-export="kml">Export KML (.kml)</button>
             </div>
           </div>
+          <button type="button" class="btn btn-sm btn-danger hidden" id="btnTrackerLogout" title="Logout and return to Home">Logout</button>
         </div>
       </div>
     </header>
@@ -306,16 +310,29 @@
     <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
   </div>
 
-  <!-- Bottom-Right Confirmation Pop Card (Replaces browser confirm alert) -->
-  <div class="toast toast-confirm hidden" id="confirmToast" role="alertdialog" aria-modal="false">
-    <div class="toast-confirm-head">
-      <span class="toast-dot toast-confirm-dot" aria-hidden="true"></span>
-      <span class="toast-msg" id="confirmToastMsg"></span>
-      <button type="button" class="toast-close" id="confirmToastCloseBtn" aria-label="Close">×</button>
-    </div>
-    <div class="toast-confirm-actions">
-      <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">No</button>
-      <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Yes</button>
+  <!-- 3D Animated Confirmation Modal (Delete / Clear / Logout) -->
+  <div class="confirm-modal-backdrop hidden" id="confirmToast" role="alertdialog" aria-modal="true" aria-labelledby="confirmToastTitle">
+    <div class="confirm-modal-3d">
+      <div class="confirm-modal-top">
+        <div class="confirm-modal-title-row">
+          <span class="confirm-3d-orb" id="confirmToastOrb" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"></polyline>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+              <path d="M10 11v6"></path>
+              <path d="M14 11v6"></path>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+            </svg>
+          </span>
+          <h3 id="confirmToastTitle">Confirm Action</h3>
+        </div>
+        <button type="button" class="layout-studio-close" id="confirmToastCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <p class="confirm-modal-msg" id="confirmToastMsg"></p>
+      <div class="confirm-modal-actions">
+        <button type="button" class="btn btn-sm btn-ghost" id="confirmToastCancelBtn">No</button>
+        <button type="button" class="btn btn-sm btn-toast-danger" id="confirmToastOkBtn">Yes</button>
+      </div>
     </div>
   </div>
 
@@ -349,10 +366,13 @@
 
   <!-- Create / Edit User Profile or Login with Unique ID Modal -->
   <div class="modal-backdrop hidden" id="profileModal">
-    <div class="modal" style="width:400px;">
-      <h3>Your Account Profile</h3>
+    <div class="modal" style="width:410px;">
+      <div class="settings-modal-head">
+        <h3>Your Account Profile</h3>
+        <button type="button" class="layout-studio-close hidden" id="btnTopCloseProfileModal" aria-label="Close profile">✕</button>
+      </div>
       <p class="tiny-meta">Create a profile, customize your badge, or sign in with your Unique ID.</p>
-      <p class="tiny-meta hidden" id="profileIdBadge" style="margin-top:6px;color:#60a5fa;font-family:var(--mono);"></p>
+      <div class="id-stack-box hidden" id="profileIdBadge"></div>
 
       <div class="modal-tabs" role="tablist">
         <button type="button" class="modal-tab-btn active" id="tabProfileCreateBtn">Profile Details</button>
@@ -361,8 +381,8 @@
 
       <div id="profileCreatePane">
         <label class="modal-field">
-          <span>Your Name * (min 3 characters)</span>
-          <input type="text" id="profileNameInput" minlength="3" placeholder="e.g. Rahul (min 3 chars)" />
+          <span>Your Name * (3–15 characters)</span>
+          <input type="text" id="profileNameInput" minlength="3" maxlength="15" placeholder="e.g. Rahul (3–15 chars)" />
         </label>
         <label class="modal-field">
           <span>Phone / Email / Handle (optional)</span>
@@ -377,6 +397,7 @@
             <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899" title="Pink"></button>
             <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6" title="Violet"></button>
             <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4" title="Cyan"></button>
+            <button type="button" class="color-swatch" data-color="#ffffff" style="background:#ffffff;border-color:rgba(148,163,184,0.6);" title="White"></button>
             <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f97316, #ec4899)" style="background:linear-gradient(135deg, #f97316, #ec4899)" title="Sunset Gradient"></button>
             <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #06b6d4, #2563eb)" style="background:linear-gradient(135deg, #06b6d4, #2563eb)" title="Ocean Gradient"></button>
             <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #10b981, #3b82f6)" style="background:linear-gradient(135deg, #10b981, #3b82f6)" title="Aurora Gradient"></button>
@@ -409,7 +430,6 @@
           <button type="button" class="btn-secret-a" id="btnProfileAdminA" aria-label="BA">BA</button>
           <button type="button" class="btn btn-ghost hidden" id="btnSwitchNewProfile">+ New User</button>
           <button type="button" class="btn-settings-accent hidden" id="btnEditProfileMode">✏ Edit</button>
-          <button class="btn btn-ghost hidden" id="btnCancelProfileModal">Close</button>
           <button class="btn btn-primary" id="btnSaveProfileModal">Save Profile</button>
         </div>
       </div>
@@ -421,7 +441,6 @@
         </label>
         <p class="tiny-meta" style="margin-top:8px;">Sign in with your Unique ID to restore your exact account, coordinates, pins, and full timeline.</p>
         <div class="modal-actions modal-actions-split">
-          <button type="button" class="btn btn-ghost" id="btnCancelRestoreModal">Close</button>
           <button type="button" class="btn btn-primary" id="btnRestoreProfileById">Restore Account →</button>
         </div>
       </div>
@@ -485,10 +504,12 @@
         <h3>⚙ Tracker Settings</h3>
         <button type="button" class="layout-studio-close" id="btnCloseTrackerSettings" aria-label="Close settings">✕</button>
       </div>
-      <div class="settings-account-card">
-        <div>
+      <div class="settings-account-card" style="align-items:flex-start;">
+        <div style="min-width:0;flex:1;">
           <strong class="settings-profile-name" id="settingsUserName">Guest Profile</strong>
-          <span class="tiny-meta" id="settingsUserIdText" style="display:block;font-family:var(--mono);">—</span>
+          <div class="id-stack-box" id="settingsUserIdsBox">
+            <span class="tiny-meta">—</span>
+          </div>
         </div>
         <button type="button" class="btn-settings-accent" id="btnSettingsEditProfile">Profile</button>
       </div>
@@ -529,8 +550,9 @@
         <button type="button" class="btn btn-sm btn-ghost" id="btnSettingsThemeToggle">☀ Switch Theme</button>
         <button type="button" class="btn btn-sm btn-ghost" id="btnSettingsResetLayout">↺ Reset Layout</button>
       </div>
-      <div class="modal-actions">
-        <button type="button" class="btn btn-primary" id="btnSaveTrackerSettings">Done</button>
+      <div class="modal-actions modal-actions-split" style="justify-content:space-between;margin-top:14px;">
+        <button type="button" class="btn btn-sm btn-settings-danger hidden" id="btnSettingsDeleteProfile">🗑 Delete Profile</button>
+        <button type="button" class="btn btn-primary" id="btnSaveTrackerSettings" style="margin-left:auto;">Done</button>
       </div>
     </div>
   </div>
@@ -586,6 +608,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=43"></script>
+  <script type="module" src="/app.js?v=46"></script>
 </body>
 </html>

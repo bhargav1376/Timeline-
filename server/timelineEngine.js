@@ -108,9 +108,19 @@ function validatePoint(input) {
 }
 
 /**
- * Returns local YYYY-MM-DD key from an ISO timestamp.
+ * Returns YYYY-MM-DD key from an ISO timestamp.
+ * When tzOffsetMinutes (JS Date.getTimezoneOffset()) is provided, shifts UTC timestamp
+ * into the caller's timezone so midnight boundaries match the user's device on UTC servers.
  */
-function toDateKey(isoTimestamp) {
+function toDateKey(isoTimestamp, tzOffsetMinutes = null) {
+  const ts = Date.parse(isoTimestamp);
+  if (Number.isFinite(ts) && Number.isFinite(tzOffsetMinutes)) {
+    const shifted = new Date(ts - tzOffsetMinutes * 60000);
+    const year = shifted.getUTCFullYear();
+    const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(shifted.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
   const d = new Date(isoTimestamp);
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -349,14 +359,14 @@ function segmentTimeline(rawPoints, placeOverrides = {}, options = {}) {
 /**
  * Builds day index metadata across all stored points.
  */
-function buildDayIndex(points) {
+function buildDayIndex(points, tzOffsetMinutes = null) {
   const byDay = new Map();
   const sorted = [...points].sort(
     (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
   );
 
   for (const pt of sorted) {
-    const key = toDateKey(pt.timestamp);
+    const key = toDateKey(pt.timestamp, tzOffsetMinutes);
     if (!byDay.has(key)) {
       byDay.set(key, []);
     }

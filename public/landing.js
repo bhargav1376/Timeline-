@@ -286,6 +286,28 @@ async function enforceFirstTimeLandingGate() {
   return true;
 }
 
+function getContrastTextColor(bgColor) {
+  const str = String(bgColor || '#2563eb').trim().toLowerCase();
+  if (str === 'white' || str === '#fff' || str === '#ffffff') return '#0f172a';
+  const colors = [];
+  for (const m of str.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+    let hex = m[1];
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    colors.push([
+      parseInt(hex.slice(0, 2), 16),
+      parseInt(hex.slice(2, 4), 16),
+      parseInt(hex.slice(4, 6), 16),
+    ]);
+  }
+  for (const m of str.matchAll(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi)) {
+    colors.push([Number(m[1]), Number(m[2]), Number(m[3])]);
+  }
+  if (colors.length === 0) return '#ffffff';
+  const avgLum =
+    colors.reduce((sum, [r, g, b]) => sum + (0.299 * r + 0.587 * g + 0.114 * b), 0) / colors.length;
+  return avgLum >= 175 ? '#0f172a' : '#ffffff';
+}
+
 function updateLandingBadgePreview() {
   const dot = el('landingBadgePreview');
   const typedName = el('landingProfileName')?.value.trim() || '';
@@ -294,6 +316,7 @@ function updateLandingBadgePreview() {
     dot.textContent = typedName ? typedName[0].toUpperCase() : 'BA';
     dot.classList.toggle('is-two-char', !typedName);
     dot.style.background = colorVal;
+    dot.style.color = getContrastTextColor(colorVal);
   }
   const isGrad = String(colorVal).includes('gradient');
   el('btnLandingApplySolid')?.classList.toggle('is-active', !isGrad);
@@ -390,7 +413,7 @@ async function restoreAndLaunchByUniqueId() {
 }
 
 async function saveAndLaunchTracker() {
-  const name = el('landingProfileName').value.trim();
+  const name = el('landingProfileName').value.trim().slice(0, 15);
   if (name.length < 3) {
     showLandingToast('Profile name must be at least 3 characters.');
     el('landingProfileName').focus();

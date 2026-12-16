@@ -273,7 +273,7 @@ function createAppHandler(options = {}) {
     if (disableExternalEnrich) return null;
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
+      const timer = setTimeout(() => controller.abort(), 900);
       const resp = await fetch(
         `https://api.open-meteo.com/v1/elevation?latitude=${lat}&longitude=${lng}`,
         { signal: controller.signal }
@@ -297,7 +297,7 @@ function createAppHandler(options = {}) {
     if (disableExternalEnrich) return '';
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
+      const timer = setTimeout(() => controller.abort(), 1100);
       const resp = await fetch(
         `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`,
         {
@@ -324,17 +324,48 @@ function createAppHandler(options = {}) {
 
   async function enrichPoint(point) {
     if (!point) return point;
+    const tasks = [];
     if (!point.address) {
-      const addr = await resolveAddress(point.lat, point.lng);
-      if (addr) point.address = addr;
+      const addrKey = `${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}`;
+      if (addressCache.has(addrKey)) {
+        point.address = addressCache.get(addrKey);
+      } else {
+        tasks.push(
+          resolveAddress(point.lat, point.lng).then((addr) => {
+            if (addr) point.address = addr;
+          })
+        );
+      }
     } else {
       addressCache.set(`${Number(point.lat).toFixed(4)},${Number(point.lng).toFixed(4)}`, point.address);
     }
     if (!point.altitude || Number(point.altitude) <= 0) {
-      const elev = await resolveElevation(point.lat, point.lng);
-      if (elev !== null) point.altitude = elev;
+      const elevKey = `${Number(point.lat).toFixed(3)},${Number(point.lng).toFixed(3)}`;
+      if (elevationCache.has(elevKey)) {
+        point.altitude = elevationCache.get(elevKey);
+      } else {
+        tasks.push(
+          resolveElevation(point.lat, point.lng).then((elev) => {
+            if (elev !== null) point.altitude = elev;
+          })
+        );
+      }
+    }
+    if (tasks.length > 0) {
+      await Promise.race([
+        Promise.all(tasks),
+        new Promise((resolve) => setTimeout(resolve, 650)),
+      ]);
     }
     return point;
+  }
+
+  function parseTzOffset(urlObj) {
+    const raw = urlObj?.searchParams?.get('tzOffset');
+    if (raw === null || raw === undefined || raw === '') return null;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < -840 || num > 840) return null;
+    return Math.round(num);
   }
 
   function buildAdminUsersList(targetUserId = null) {
@@ -540,7 +571,15 @@ function createAppHandler(options = {}) {
           return;
         }
 
-        if (storage.hasCloudStore()) {
+        const isFastWrite =
+          req.method === 'POST' &&
+          (pathname === '/api/points' ||
+            pathname === '/api/points/batch' ||
+            pathname === '/api/pins' ||
+            pathname === '/api/tracking' ||
+            pathname === '/api/layout' ||
+            pathname.endsWith('/settings'));
+        if (storage.hasCloudStore() && (!isFastWrite || !storage._lastCloudSyncAt)) {
           await storage.syncFromCloud();
         }
         if (req.method === 'GET' && pathname === '/api/health') {
@@ -704,6 +743,28 @@ function createAppHandler(options = {}) {
           return;
         }
 
+        if (req.method === 'DELETE' && pathname.startsWith('/api/users/')) {
+          const rawId = decodeURIComponent(pathname.slice('/api/users/'.length));
+          const existingUser = rawId ? storage.findUserByIdentifier(rawId) : null;
+          const targetId = existingUser?.id || rawId;
+          if (!targetId) {
+            await sendApi(400, { error: 'User ID is required.' });
+            return;
+          }
+          const result = storage.deleteUser(targetId);
+          if (!result.deleted) {
+            await sendApi(404, { error: 'User not found.', deleted: storage.isUserDeleted(targetId) });
+            return;
+          }
+          if (writeOutputFiles) {
+            ensureOutputFiles();
+            const pinsFile = path.join(path.dirname(LATEST_FILE), 'pinned-locations.json');
+            fs.writeFileSync(pinsFile, JSON.stringify(storage.getPins(), null, 2), 'utf8');
+          }
+          await sendApi(200, { userId: targetId, ...result });
+          return;
+        }
+
         if (req.method === 'POST' && pathname === '/api/users/login') {
           const body = await readJsonBody(req);
           const identifier = typeof body.uniqueId === 'string' ? body.uniqueId : body.identifier;
@@ -775,6 +836,7 @@ function createAppHandler(options = {}) {
           const rawId = pathname.slice('/api/admin/users/'.length, -'/timeline'.length);
           const userId = decodeURIComponent(rawId);
           const requestedDate = reqUrl.searchParams.get('date');
+          const tzOffset = parseTzOffset(reqUrl);
 
           const userPoints = storage.getPoints().filter((p) => (p.userId || 'local_host') === userId);
           const userPins = storage
@@ -793,12 +855,12 @@ function createAppHandler(options = {}) {
             }
           }
           if (adminPinMutated) storage.persistNow();
-          const days = buildDayIndex(userPoints);
-          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString()));
+          const days = buildDayIndex(userPoints, tzOffset);
+          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString(), tzOffset));
           const filteredPoints =
             activeDate === 'all'
               ? userPoints
-              : userPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
+              : userPoints.filter((p) => toDateKey(p.timestamp, tzOffset) === activeDate);
 
           const timeline = segmentTimeline(filteredPoints, storage.getPlaces());
           const users = buildAdminUsersList(userId);
@@ -968,9 +1030,10 @@ function createAppHandler(options = {}) {
 
         if (req.method === 'GET' && pathname === '/api/points') {
           const dateFilter = reqUrl.searchParams.get('date');
+          const tzOffset = parseTzOffset(reqUrl);
           let points = storage.getPoints();
           if (dateFilter && dateFilter !== 'all') {
-            points = points.filter((p) => toDateKey(p.timestamp) === dateFilter);
+            points = points.filter((p) => toDateKey(p.timestamp, tzOffset) === dateFilter);
           }
           points = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
           sendJson(res, 200, { points });
@@ -1028,6 +1091,7 @@ function createAppHandler(options = {}) {
           const dateFilter = reqUrl.searchParams.get('date');
           const clearAll = reqUrl.searchParams.get('all') === 'true';
           const userIdFilter = reqUrl.searchParams.get('userId');
+          const tzOffset = parseTzOffset(reqUrl);
           const matchesUser = (p) => !userIdFilter || (p.userId || 'local_host') === userIdFilter;
 
           if (clearAll || dateFilter === 'all') {
@@ -1042,7 +1106,7 @@ function createAppHandler(options = {}) {
             return;
           }
           const removed = storage.clearPoints(
-            (p) => matchesUser(p) && toDateKey(p.timestamp) === dateFilter
+            (p) => matchesUser(p) && toDateKey(p.timestamp, tzOffset) === dateFilter
           );
           await sendApi(200, { removed, date: dateFilter });
           return;
@@ -1073,6 +1137,7 @@ function createAppHandler(options = {}) {
 
         if (req.method === 'GET' && pathname === '/api/timeline') {
           const userIdFilter = reqUrl.searchParams.get('userId');
+          const tzOffset = parseTzOffset(reqUrl);
           if (isLoopbackRequest(req) && userIdFilter && storage.getUser(userIdFilter)) {
             storage.setHostUserId(userIdFilter);
           }
@@ -1080,19 +1145,39 @@ function createAppHandler(options = {}) {
           if (userIdFilter) {
             allPoints = allPoints.filter((p) => (p.userId || 'local_host') === userIdFilter);
           }
-          const days = buildDayIndex(allPoints);
+          const days = buildDayIndex(allPoints, tzOffset);
           const requestedDate = reqUrl.searchParams.get('date');
-          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString()));
+          const activeDate = requestedDate || (days.length > 0 ? days[0].date : toDateKey(new Date().toISOString(), tzOffset));
 
           const filteredPoints =
             activeDate === 'all'
               ? allPoints
-              : allPoints.filter((p) => toDateKey(p.timestamp) === activeDate);
+              : allPoints.filter((p) => toDateKey(p.timestamp, tzOffset) === activeDate);
 
           let pins = storage.getPins();
           if (userIdFilter) {
             pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
           }
+
+          const trackState = userIdFilter ? storage.getUserTrackingState(userIdFilter) : null;
+          const trackingPayload = trackState
+            ? {
+                trackingActive: trackState.active,
+                trackIntervalSec: trackState.trackIntervalSec,
+                settings: trackState.settings,
+                user: trackState.user
+                  ? {
+                      id: trackState.user.id,
+                      userCode: trackState.user.userCode,
+                      name: trackState.user.name,
+                      contact: trackState.user.contact || '',
+                      avatarColor: trackState.user.avatarColor || '#2563eb',
+                      trackIntervalSec: trackState.trackIntervalSec,
+                      settings: trackState.settings,
+                    }
+                  : null,
+              }
+            : { trackingActive: true };
 
           // Delta check for low-network silent polling
           const knownCount = Number(reqUrl.searchParams.get('knownCount'));
@@ -1125,7 +1210,7 @@ function createAppHandler(options = {}) {
                 userExists,
                 deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
                 persistent: storage.isPersistentMode(),
-                trackingActive: userIdFilter ? storage.isUserTrackingActive(userIdFilter) : true,
+                ...trackingPayload,
                 userLayout: userIdFilter ? storage.getLayout('tracker', userIdFilter) : null,
               });
               return;
@@ -1141,7 +1226,7 @@ function createAppHandler(options = {}) {
               if (addressCache.has(addrKey)) {
                 p.address = addressCache.get(addrKey);
                 mutated = true;
-              } else if (!disableExternalEnrich && externalLookups < 2) {
+              } else if (!disableExternalEnrich && externalLookups < 1) {
                 externalLookups++;
                 const addr = await resolveAddress(p.lat, p.lng);
                 if (addr) {
@@ -1187,7 +1272,7 @@ function createAppHandler(options = {}) {
             userExists,
             deleted: userIdFilter ? storage.isUserDeleted(userIdFilter) : false,
             persistent: storage.isPersistentMode(),
-            trackingActive: userIdFilter ? storage.isUserTrackingActive(userIdFilter) : true,
+            ...trackingPayload,
             userLayout: userIdFilter ? storage.getLayout('tracker', userIdFilter) : null,
             points: [...filteredPoints].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)),
             pins,
@@ -1213,6 +1298,7 @@ function createAppHandler(options = {}) {
           const format = (reqUrl.searchParams.get('format') || 'json').toLowerCase();
           const dateFilter = reqUrl.searchParams.get('date');
           const userIdFilter = reqUrl.searchParams.get('userId');
+          const tzOffset = parseTzOffset(reqUrl);
           let points = storage.getPoints();
           let pins = storage.getPins();
           if (userIdFilter) {
@@ -1220,7 +1306,7 @@ function createAppHandler(options = {}) {
             pins = pins.filter((p) => (p.userId || 'local_host') === userIdFilter);
           }
           if (dateFilter && dateFilter !== 'all') {
-            points = points.filter((p) => toDateKey(p.timestamp) === dateFilter);
+            points = points.filter((p) => toDateKey(p.timestamp, tzOffset) === dateFilter);
           }
           points = [...points].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
           pins = [...pins].sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));

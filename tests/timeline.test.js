@@ -452,6 +452,44 @@ describe('API integration', () => {
     assert.equal(deletedTlData.userExists, false);
     assert.equal(deletedTlData.deleted, true);
 
+    // Timezone-accurate date filtering across UTC midnight (e.g. 00:34 IST = 19:04Z prev UTC day) + user self-delete
+    const tzUserResp = await fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Midnight Tester' }),
+    });
+    assert.equal(tzUserResp.status, 201);
+    const tzUser = (await tzUserResp.json()).user;
+
+    const tzPtResp = await fetch(`${baseUrl}/api/points`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        lat: 17.4068,
+        lng: 78.375,
+        userId: tzUser.id,
+        userName: tzUser.name,
+        timestamp: '2026-12-14T19:04:30.000Z',
+      }),
+    });
+    assert.equal(tzPtResp.status, 201);
+
+    const tzTlResp = await fetch(
+      `${baseUrl}/api/timeline?date=2026-12-15&tzOffset=-330&userId=${encodeURIComponent(tzUser.id)}`
+    );
+    assert.equal(tzTlResp.status, 200);
+    const tzTlData = await tzTlResp.json();
+    assert.equal(tzTlData.points.length, 1);
+    assert.equal(tzTlData.date, '2026-12-15');
+    assert.equal(tzTlData.trackIntervalSec, 5);
+
+    const selfDelResp = await fetch(`${baseUrl}/api/users/${encodeURIComponent(tzUser.id)}`, {
+      method: 'DELETE',
+    });
+    assert.equal(selfDelResp.status, 200);
+    const selfDelData = await selfDelResp.json();
+    assert.equal(selfDelData.deleted, true);
+
     // Vercel rewrite style /api?__path=... preserves subpaths and query parameters
     const rewrittenHealth = await fetch(`${baseUrl}/api?__path=health`);
     assert.equal(rewrittenHealth.status, 200);

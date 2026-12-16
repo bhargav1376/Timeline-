@@ -1,5 +1,11 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=43';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=46';
+
+function formatShortName(name, maxVisible = 7) {
+  const clean = String(name || '').trim();
+  if (!clean) return 'User';
+  return clean.length > maxVisible ? `${clean.slice(0, maxVisible)}...` : clean;
+}
 
 if ('serviceWorker' in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);
@@ -126,6 +132,28 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
+function getContrastTextColor(bgColor) {
+  const str = String(bgColor || '#2563eb').trim().toLowerCase();
+  if (str === 'white' || str === '#fff' || str === '#ffffff') return '#0f172a';
+  const colors = [];
+  for (const m of str.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
+    let hex = m[1];
+    if (hex.length === 3) hex = hex[0] + hex[0] + hex[1] + hex[1] + hex[2] + hex[2];
+    colors.push([
+      parseInt(hex.slice(0, 2), 16),
+      parseInt(hex.slice(2, 4), 16),
+      parseInt(hex.slice(4, 6), 16),
+    ]);
+  }
+  for (const m of str.matchAll(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/gi)) {
+    colors.push([Number(m[1]), Number(m[2]), Number(m[3])]);
+  }
+  if (colors.length === 0) return '#ffffff';
+  const avgLum =
+    colors.reduce((sum, [r, g, b]) => sum + (0.299 * r + 0.587 * g + 0.114 * b), 0) / colors.length;
+  return avgLum >= 175 ? '#0f172a' : '#ffffff';
+}
+
 function googleMapsUrl(lat, lng) {
   return `https://www.google.com/maps?q=${Number(lat).toFixed(7)},${Number(lng).toFixed(7)}`;
 }
@@ -155,9 +183,10 @@ function showAdminToast(msg) {
   showAdminToast._t = setTimeout(() => toast.classList.add('hidden'), 4500);
 }
 
-function showAdminConfirmPop(msg) {
+function showAdminConfirmPop(msg, options = {}) {
   return new Promise((resolve) => {
     const box = el('confirmToast');
+    const titleEl = el('confirmToastTitle');
     const msgEl = el('confirmToastMsg');
     const okBtn = el('confirmToastOkBtn');
     const cancelBtn = el('confirmToastCancelBtn');
@@ -168,22 +197,41 @@ function showAdminConfirmPop(msg) {
     }
     clearTimeout(showAdminToast._t);
     el('toast')?.classList.add('hidden');
+    const isLogout = options.mode === 'logout';
+    box.classList.remove('is-confirming-yes', 'is-confirming-no', 'is-logout-mode');
+    if (isLogout) box.classList.add('is-logout-mode');
+    if (titleEl) titleEl.textContent = options.title || 'Confirm Delete';
+    okBtn.textContent = options.confirmText || 'Yes, Delete';
+    cancelBtn.textContent = options.cancelText || 'No';
     msgEl.textContent = msg;
     box.classList.remove('hidden');
 
-    const cleanup = (result) => {
-      box.classList.add('hidden');
+    let settled = false;
+    const finish = (result, animClass) => {
+      if (settled) return;
+      settled = true;
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       closeBtn.removeEventListener('click', onCancel);
-      resolve(result);
+      box.removeEventListener('click', onBackdropClick);
+      box.classList.add(animClass);
+      const delay = result ? 420 : 270;
+      setTimeout(() => {
+        box.classList.add('hidden');
+        box.classList.remove('is-confirming-yes', 'is-confirming-no', 'is-logout-mode');
+        resolve(result);
+      }, delay);
     };
-    const onOk = () => cleanup(true);
-    const onCancel = () => cleanup(false);
+    const onOk = () => finish(true, 'is-confirming-yes');
+    const onCancel = () => finish(false, 'is-confirming-no');
+    const onBackdropClick = (e) => {
+      if (e.target === box) onCancel();
+    };
 
     okBtn.addEventListener('click', onOk);
     cancelBtn.addEventListener('click', onCancel);
     closeBtn.addEventListener('click', onCancel);
+    box.addEventListener('click', onBackdropClick);
   });
 }
 
@@ -248,8 +296,11 @@ async function deleteAdminUser(userId, userName) {
   showAdminToast(`Deleted user "${userName}"`);
 }
 
-function authHeaders() {
-  return state.adminToken ? { Authorization: `Bearer ${state.adminToken}` } : {};
+function authHeaders(extra = {}) {
+  return {
+    ...extra,
+    ...(state.adminToken ? { Authorization: `Bearer ${state.adminToken}` } : {}),
+  };
 }
 
 function showLoginGate(message = '') {
@@ -468,7 +519,7 @@ function createAdminUserCardElement(u, fromFullscreen = false) {
   card.innerHTML = `
     <div class="admin-user-head">
       <div class="admin-user-ident">
-        <span class="profile-avatar-dot" style="background:${escapeHtml(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</span>
+        <span class="profile-avatar-dot" style="background:${escapeHtml(u.avatarColor || '#2563eb')};color:${getContrastTextColor(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</span>
         <div style="min-width:0">
           <div class="admin-user-name">${escapeHtml(u.name)}${codeBadge}${statusPill}</div>
           <div class="tiny-meta">${u.contact ? `${escapeHtml(u.contact)} • ` : ''}${u.pointCount} fixes • ${u.pinCount} pins • ${userLayerLabel} • ${userAlertsLabel}</div>
@@ -544,7 +595,7 @@ function renderAllUsersMarkers() {
     const isSelected = state.selectedUserId === u.id;
     const icon = L.divIcon({
       className: '',
-      html: `<div class="admin-map-avatar ${isSelected ? 'selected' : ''}" style="background:${escapeHtml(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</div>`,
+      html: `<div class="admin-map-avatar ${isSelected ? 'selected' : ''}" style="background:${escapeHtml(u.avatarColor || '#2563eb')};color:${getContrastTextColor(u.avatarColor || '#2563eb')}">${escapeHtml(initial)}</div>`,
       iconSize: [34, 34],
       iconAnchor: [17, 17],
     });
@@ -607,7 +658,7 @@ async function loadSelectedUserTimeline(shouldFit = false) {
   if (!state.selectedUserId || !state.authenticated) return;
   const dateParam = state.activeDate || 'all';
   const resp = await fetch(
-    `/api/admin/users/${encodeURIComponent(state.selectedUserId)}/timeline?date=${encodeURIComponent(dateParam)}`,
+    `/api/admin/users/${encodeURIComponent(state.selectedUserId)}/timeline?date=${encodeURIComponent(dateParam)}&tzOffset=${new Date().getTimezoneOffset()}`,
     { headers: authHeaders() }
   );
   if (resp.status === 401) {
@@ -662,7 +713,11 @@ async function loadSelectedUserTimeline(shouldFit = false) {
       ? Math.round(Number(userMeta.trackIntervalSec))
       : 5;
   el('adminSidebar')?.classList.add('has-selected-user');
-  el('adminActiveUserLabel').textContent = userName;
+  const activeUserLbl = el('adminActiveUserLabel');
+  if (activeUserLbl) {
+    activeUserLbl.textContent = formatShortName(userName, 7);
+    activeUserLbl.title = userName;
+  }
   el('adminTimelineTitle').textContent = `${userName}'s Timeline`;
   el('adminTimelineMeta').textContent = `${mergedPoints.length} fixes • ${data.date === 'all' ? 'All Days' : data.date}`;
   const headerToggleBtn = el('btnAdminToggleSelectedTrack');
@@ -1210,6 +1265,7 @@ function clearSelectedUser() {
 
 function syncAdminDateNavUI() {
   const picker = el('adminDatePicker');
+  const overlay = el('adminDateAllOverlay');
   const todayBtn = el('adminTodayDay');
   const allBtn = el('adminAllDays');
   const today = getTodayDateKey();
@@ -1218,6 +1274,7 @@ function syncAdminDateNavUI() {
     picker.value = isAll ? '' : state.activeDate;
     picker.classList.toggle('is-all-mode', isAll);
   }
+  if (overlay) overlay.classList.toggle('hidden', !isAll);
   if (todayBtn) todayBtn.classList.toggle('is-active', !isAll && state.activeDate === today);
   if (allBtn) allBtn.classList.toggle('is-active', isAll);
 }
@@ -1472,8 +1529,10 @@ function bindEvents() {
     const initial = (u.name || 'U').trim()[0].toUpperCase();
     const dot = el('adminManageAvatarDot');
     if (dot) {
+      const bg = u.avatarColor || '#2563eb';
       dot.textContent = initial;
-      dot.style.background = u.avatarColor || '#2563eb';
+      dot.style.background = bg;
+      dot.style.color = getContrastTextColor(bg);
     }
     if (el('adminManageHeaderTitle')) el('adminManageHeaderTitle').textContent = u.name || 'User Profile';
     if (el('adminManageHeaderSub')) {
@@ -1543,7 +1602,7 @@ function bindEvents() {
   const saveAdminManagedUser = async ({ keepOpen = false } = {}) => {
     const uid = state.managedUserId;
     if (!uid) return;
-    const name = el('adminManageUserName')?.value.trim() || '';
+    const name = (el('adminManageUserName')?.value.trim() || '').slice(0, 15);
     if (name.length < 3) {
       el('adminManageProfileEditBox')?.classList.remove('hidden');
       showAdminToast('User profile name must be at least 3 characters.');
@@ -1851,7 +1910,7 @@ async function exportAdminTimeline(format) {
   const datePart = dateMode === 'all' ? 'all' : state.activeDate || 'all';
   const userInfo = getExportUserInfo(userId);
   const userQuery = userId ? `&userId=${encodeURIComponent(userId)}` : '';
-  const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}`;
+  const url = `/api/export?format=${encodeURIComponent(format)}&date=${encodeURIComponent(datePart)}${userQuery}&tzOffset=${new Date().getTimezoneOffset()}`;
   const extMap = {
     excel: 'xls',
     xls: 'xls',
