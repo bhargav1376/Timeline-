@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=51';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=52';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -3889,22 +3889,22 @@ const REGIONAL_SPLASH_CITIES = [
     match: /\baddanki\b/i,
     lat: 15.811,
     lng: 79.973,
-    radiusKm: 28,
-    stops: ['Addanki, AP', 'Ongole Rd', 'Gundlakamma', 'Medarametla', 'Darsi Rd', 'Podili'],
+    radiusKm: 22,
+    stops: ['Addanki', 'Kalavakuru', 'Reddypalem', 'Ongole', 'Medarametla', 'Darsi'],
+  },
+  {
+    match: /\b(ongole|ongle|kalavakuru|reddypalem|reddyplam|medarametla)\b/i,
+    lat: 15.5057,
+    lng: 80.0499,
+    radiusKm: 32,
+    stops: ['Ongole', 'Addanki', 'Kalavakuru', 'Reddypalem', 'Medarametla', 'Kothapatnam'],
   },
   {
     match: /\bnellore\b/i,
     lat: 14.4426,
     lng: 79.9865,
     radiusKm: 35,
-    stops: ['Nellore, AP', 'Magunta Layout', 'Stonehousepet', 'Vedayapalem', 'Mypadu Rd', 'Kovur'],
-  },
-  {
-    match: /\bongole\b/i,
-    lat: 15.5057,
-    lng: 80.0499,
-    radiusKm: 28,
-    stops: ['Ongole, AP', 'Trunk Road', 'Santhapet', 'Kothapatnam', 'Addanki Rd', 'Chimakurthy'],
+    stops: ['Nellore', 'Magunta Layout', 'Stonehousepet', 'Vedayapalem', 'Mypadu Rd', 'Kovur'],
   },
   {
     match: /\bvijayawada\b/i,
@@ -3918,21 +3918,21 @@ const REGIONAL_SPLASH_CITIES = [
     lat: 16.3067,
     lng: 80.4365,
     radiusKm: 28,
-    stops: ['Guntur, AP', 'Brodipet', 'Lakshmipuram', 'Arundelpet', 'Amaravati Rd', 'Mangalagiri'],
+    stops: ['Guntur', 'Brodipet', 'Lakshmipuram', 'Arundelpet', 'Amaravati Rd', 'Mangalagiri'],
   },
   {
     match: /\btirupati\b/i,
     lat: 13.6288,
     lng: 79.4192,
     radiusKm: 32,
-    stops: ['Tirupati, AP', 'Alipiri', 'Tirumala', 'MR Palli', 'Renigunta', 'Chandragiri'],
+    stops: ['Tirupati', 'Alipiri', 'Tirumala', 'MR Palli', 'Renigunta', 'Chandragiri'],
   },
   {
     match: /\b(visakhapatnam|vizag)\b/i,
     lat: 17.6868,
     lng: 83.2185,
     radiusKm: 38,
-    stops: ['Vizag, AP', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda'],
+    stops: ['Vizag', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda'],
   },
   {
     match: /\b(bengaluru|bangalore)\b/i,
@@ -3963,15 +3963,15 @@ const REGIONAL_SPLASH_CITIES = [
     stops: ['New Delhi', 'Connaught Pl', 'Hauz Khas', 'CyberHub', 'Dwarka', 'Saket'],
   },
   {
-    match: /\b(hyderabad|bachupally|miyapur|gachibowli|kukatpally|hitec|madhapur|kondapur)\b/i,
+    match: /\b(hyderabad|bachupally|kphp|kukatpally|miyapur|gachibowli|nanakramguda|hitec|madhapur|kondapur)\b/i,
     lat: 17.45,
     lng: 78.38,
     radiusKm: 50,
-    stops: ['Bachupally', 'HITEC City', 'Miyapur', 'Gachibowli', 'Kukatpally', 'Madhapur'],
+    stops: ['Bachupally', 'KPHP', 'Gachibowli', 'Nanakramguda', 'Miyapur', 'HITEC City'],
   },
 ];
 
-const DEFAULT_HYD_STOPS = ['Bachupally', 'HITEC City', 'Miyapur', 'Gachibowli', 'Kukatpally', 'Madhapur'];
+const DEFAULT_HYD_STOPS = ['Bachupally', 'KPHP', 'Gachibowli', 'Nanakramguda', 'Miyapur', 'HITEC City'];
 
 function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
   const rad = Math.PI / 180;
@@ -3996,8 +3996,14 @@ function resolveCityStopsList(lat, lng, address) {
     for (const region of REGIONAL_SPLASH_CITIES) {
       if (region.match.test(addrStr)) {
         const firstPart = cleanSplashLabel(addrStr.split(',')[0]);
-        if (firstPart && !region.stops.some((s) => s.toLowerCase().includes(firstPart.toLowerCase()))) {
-          return [firstPart, ...region.stops.slice(0, 5)];
+        if (firstPart) {
+          const hitIdx = region.stops.findIndex((s) => s.toLowerCase().includes(firstPart.toLowerCase()));
+          if (hitIdx > 0) {
+            return [...region.stops.slice(hitIdx), ...region.stops.slice(0, hitIdx)];
+          }
+          if (hitIdx === -1) {
+            return [firstPart, ...region.stops.slice(0, 5)];
+          }
         }
         return region.stops;
       }
@@ -4080,18 +4086,6 @@ function startSplashRouteShowcaseLoop() {
     initStops = DEFAULT_HYD_STOPS;
   }
   applySplashCityStops(initStops);
-
-  const cycleCenterStops = () => {
-    const s = activeSplashStops;
-    const altOffset = splashRouteTick % 2;
-    if (el('splashStop1Label')) el('splashStop1Label').textContent = s[0];
-    if (el('splashStop2Label')) el('splashStop2Label').textContent = altOffset === 0 ? s[1] : s[3];
-    if (el('splashStop3Label')) el('splashStop3Label').textContent = altOffset === 0 ? s[2] : s[4];
-    splashRouteTick += 1;
-  };
-  cycleCenterStops();
-  if (splashRouteLoopTimer) clearInterval(splashRouteLoopTimer);
-  splashRouteLoopTimer = setInterval(cycleCenterStops, 2800);
 }
 
 function dismissLaunchSplash() {

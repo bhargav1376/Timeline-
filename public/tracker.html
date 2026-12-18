@@ -16,7 +16,7 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=51" />
+  <link rel="stylesheet" href="/styles.css?v=52" />
 </head>
 <body>
   <!-- Animated 3D Logo & Live City-Aware S-Curve Launch Splash -->
@@ -25,52 +25,29 @@
     <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
 
-    <!-- Full-Screen S-Curve Dashed Route Passing Behind Center Foreground -->
+    <!-- Full-Screen S-Curve Dashed Route (Fades completely before center logo/route band) -->
     <div class="launch-ambient-spots" aria-hidden="true">
       <svg class="ambient-scurve-svg" viewBox="0 0 400 800" preserveAspectRatio="none">
         <defs>
           <linearGradient id="sCurveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#34d399" stop-opacity="0.72" />
-            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.72" />
-            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.72" />
+            <stop offset="0%" stop-color="#34d399" stop-opacity="0.88" />
+            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.88" />
+            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.88" />
           </linearGradient>
-          <!-- Center cutout mask so the S-curve hides smoothly when passing behind center logo & main route -->
-          <radialGradient id="sCurveCenterHole" cx="50%" cy="48%" r="32%" fx="50%" fy="48%">
-            <stop offset="0%" stop-color="#000000" />
-            <stop offset="68%" stop-color="#000000" />
-            <stop offset="100%" stop-color="#ffffff" />
-          </radialGradient>
-          <mask id="sCurveCompositeMask">
-            <rect x="0" y="0" width="400" height="800" fill="url(#sCurveCenterHole)" />
-            <rect x="0" y="0" width="400" height="235" fill="#ffffff" />
-            <rect x="0" y="595" width="400" height="205" fill="#ffffff" />
-          </mask>
-          <mask id="sCurveGrowMask">
-            <path
-              class="scurve-mask-draw"
-              pathLength="100"
-              d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
-              fill="none"
-              stroke="#ffffff"
-              stroke-width="24"
-              stroke-linecap="round"
-              stroke-dasharray="100"
-              stroke-dashoffset="100"
-            />
-          </mask>
+          <clipPath id="sCurveRevealClip">
+            <rect class="scurve-clip-rect" x="0" y="0" width="400" height="0" />
+          </clipPath>
         </defs>
 
-        <g mask="url(#sCurveCompositeMask)">
-          <path
-            class="scurve-guide"
-            d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
-          />
-          <path
-            class="scurve-active-dash"
-            mask="url(#sCurveGrowMask)"
-            d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
-          />
-        </g>
+        <path
+          class="scurve-guide"
+          d="M 68 68 C 122 104, 152 128, 192 150 C 242 174, 288 194, 330 212 C 392 242, 396 340, 314 392 C 226 444, 114 480, 56 558 C 28 594, 38 616, 66 626 C 120 658, 156 688, 198 706 C 254 716, 294 686, 332 652"
+        />
+        <path
+          class="scurve-active-dash"
+          clip-path="url(#sCurveRevealClip)"
+          d="M 68 68 C 122 104, 152 128, 192 150 C 242 174, 288 194, 330 212 C 392 242, 396 340, 314 392 C 226 444, 114 480, 56 558 C 28 594, 38 616, 66 626 C 120 658, 156 688, 198 706 C 254 716, 294 686, 332 652"
+        />
       </svg>
 
       <div class="ambient-spot sp-1 is-featured">
@@ -79,23 +56,23 @@
       </div>
       <div class="ambient-spot sp-2">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot2">HITEC City</span>
+        <span id="ambSpot2">KPHP</span>
       </div>
       <div class="ambient-spot sp-3">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot3">Miyapur</span>
+        <span id="ambSpot3">Gachibowli</span>
       </div>
       <div class="ambient-spot sp-4">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot4">Gachibowli</span>
+        <span id="ambSpot4">Nanakramguda</span>
       </div>
       <div class="ambient-spot sp-5">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot5">Kukatpally</span>
+        <span id="ambSpot5">Miyapur</span>
       </div>
       <div class="ambient-spot sp-6">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot6">Madhapur</span>
+        <span id="ambSpot6">HITEC City</span>
       </div>
     </div>
 
@@ -120,21 +97,12 @@
               <stop offset="50%" stop-color="#38bdf8" />
               <stop offset="100%" stop-color="#fbbf24" />
             </linearGradient>
-            <mask id="centerRouteGrowMask">
-              <path
-                class="center-mask-draw"
-                pathLength="100"
-                d="M 44 36 Q 102 12, 160 28 T 276 20"
-                stroke="#ffffff"
-                stroke-width="14"
-                stroke-linecap="round"
-                stroke-dasharray="100"
-                stroke-dashoffset="100"
-              />
-            </mask>
+            <clipPath id="centerRouteClipReveal">
+              <rect class="center-clip-rect" x="0" y="0" width="0" height="56" />
+            </clipPath>
           </defs>
-          <path class="launch-route-bg" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="rgba(186,230,253,0.2)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
-          <path class="launch-route-anim" mask="url(#centerRouteGrowMask)" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="url(#splashRouteGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-bg" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="rgba(186,230,253,0.22)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-anim" clip-path="url(#centerRouteClipReveal)" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="url(#splashRouteGrad)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 7" />
         </svg>
 
         <div class="splash-pin-node p1">
@@ -150,7 +118,7 @@
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop2Label">HITEC City</span>
+          <span class="splash-pin-label" id="splashStop2Label">KPHP</span>
         </div>
 
         <div class="splash-pin-node p3">
@@ -158,7 +126,7 @@
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop3Label">Miyapur</span>
+          <span class="splash-pin-label" id="splashStop3Label">Gachibowli</span>
         </div>
       </div>
 
@@ -802,6 +770,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=51"></script>
+  <script type="module" src="/app.js?v=52"></script>
 </body>
 </html>
