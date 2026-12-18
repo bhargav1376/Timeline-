@@ -5451,12 +5451,13 @@ html[data-theme="light"] .ambient-spot.is-green .ambient-pin-text { color: #0478
 html[data-theme="light"] .ambient-spot.is-blue .ambient-pin-text { color: #0369a1; }
 html[data-theme="light"] .ambient-spot.is-yellow .ambient-pin-text { color: #b45309; }
 
-.ambient-spot.sp-1 { left: 16%; top: 8.5%; animation: ambAppear 0.45s 0.04s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-2 { left: 51.5%; top: 14.25%; animation: ambAppear 0.45s 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-3 { left: 81%; top: 25.75%; animation: ambAppear 0.45s 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-4 { left: 15.5%; top: 77%; animation: ambAppear 0.45s 1.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-5 { left: 48.5%; top: 88%; animation: ambAppear 0.45s 1.94s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-6 { left: 83%; top: 80.75%; animation: ambAppear 0.45s 2.25s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-1 { left: 16%; top: 8.5%; animation: ambAppear 0.42s 0.04s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-2 { left: 51.5%; top: 14.25%; animation: ambAppear 0.42s 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-3 { left: 81%; top: 25.75%; animation: ambAppear 0.42s 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-center { left: 50%; top: 50.75%; animation: ambAppear 0.45s 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-4 { left: 14.5%; top: 76.75%; animation: ambAppear 0.42s 1.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-5 { left: 49.5%; top: 89%; animation: ambAppear 0.42s 1.94s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-6 { left: 83%; top: 81.25%; animation: ambAppear 0.42s 2.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 
 @keyframes ambAppear {
   0% { opacity: 0; transform: translate(-50%, -24px) scale(0.65); }
@@ -5553,12 +5554,14 @@ html[data-theme="light"] .left-beacon-sub {
 
 .launch-splash-stage {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
   width: min(370px, 100%);
+  height: 100%;
+  pointer-events: none;
   animation: splashStageEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -5568,13 +5571,27 @@ html[data-theme="light"] .left-beacon-sub {
 }
 
 .launch-radar-stage {
-  position: relative;
-  width: 148px;
-  height: 148px;
+  position: absolute;
+  top: 38.5%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 144px;
+  height: 144px;
   display: grid;
   place-items: center;
   perspective: 900px;
-  margin-bottom: 12px;
+}
+
+.launch-brand-block {
+  position: absolute;
+  top: 63.5%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  pointer-events: auto;
 }
 
 .launch-sonar {

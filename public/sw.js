@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geotimeline-shell-v54';
+const CACHE_NAME = 'geotimeline-shell-v55';
 const DB_NAME = 'geotimeline-bg-db';
 const STORE_NAME = 'pendingPoints';
 

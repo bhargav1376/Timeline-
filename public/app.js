@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=54';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=55';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -3890,88 +3890,88 @@ const REGIONAL_SPLASH_CITIES = [
     lat: 15.811,
     lng: 79.973,
     radiusKm: 22,
-    stops: ['Addanki', 'Kalavakuru', 'Reddypalem', 'Ongole', 'Medarametla', 'Darsi'],
+    stops: ['Addanki', 'Kalavakuru', 'Reddypalem', 'Ongole', 'Medarametla', 'Darsi', 'Podili'],
   },
   {
     match: /\b(ongole|ongle|kalavakuru|reddypalem|reddyplam|medarametla)\b/i,
     lat: 15.5057,
     lng: 80.0499,
     radiusKm: 32,
-    stops: ['Ongole', 'Addanki', 'Kalavakuru', 'Reddypalem', 'Medarametla', 'Kothapatnam'],
+    stops: ['Ongole', 'Addanki', 'Kalavakuru', 'Reddypalem', 'Medarametla', 'Chimakurthy', 'Kothapatnam'],
   },
   {
     match: /\bnellore\b/i,
     lat: 14.4426,
     lng: 79.9865,
     radiusKm: 35,
-    stops: ['Nellore', 'Magunta Layout', 'Stonehousepet', 'Vedayapalem', 'Mypadu Rd', 'Kovur'],
+    stops: ['Nellore', 'Magunta Layout', 'Stonehousepet', 'Vedayapalem', 'Mypadu Rd', 'Kovur', 'Gudur'],
   },
   {
     match: /\bvijayawada\b/i,
     lat: 16.5062,
     lng: 80.648,
     radiusKm: 32,
-    stops: ['Vijayawada', 'Benz Circle', 'MG Road', 'Patamata', 'Gannavaram', 'Bhavanipuram'],
+    stops: ['Vijayawada', 'Benz Circle', 'MG Road', 'Patamata', 'Gannavaram', 'Bhavanipuram', 'Tadepalli'],
   },
   {
     match: /\bguntur\b/i,
     lat: 16.3067,
     lng: 80.4365,
     radiusKm: 28,
-    stops: ['Guntur', 'Brodipet', 'Lakshmipuram', 'Arundelpet', 'Amaravati Rd', 'Mangalagiri'],
+    stops: ['Guntur', 'Brodipet', 'Lakshmipuram', 'Arundelpet', 'Amaravati Rd', 'Mangalagiri', 'Ponnur'],
   },
   {
     match: /\btirupati\b/i,
     lat: 13.6288,
     lng: 79.4192,
     radiusKm: 32,
-    stops: ['Tirupati', 'Alipiri', 'Tirumala', 'MR Palli', 'Renigunta', 'Chandragiri'],
+    stops: ['Tirupati', 'Alipiri', 'Tirumala', 'MR Palli', 'Renigunta', 'Chandragiri', 'Srikalahasti'],
   },
   {
     match: /\b(visakhapatnam|vizag)\b/i,
     lat: 17.6868,
     lng: 83.2185,
     radiusKm: 38,
-    stops: ['Vizag', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda'],
+    stops: ['Vizag', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda', 'Bheemili'],
   },
   {
     match: /\b(bengaluru|bangalore)\b/i,
     lat: 12.9716,
     lng: 77.5946,
     radiusKm: 42,
-    stops: ['Bengaluru', 'Indiranagar', 'Koramangala', 'Whitefield', 'MG Road', 'Electronic City'],
+    stops: ['Bengaluru', 'Indiranagar', 'Koramangala', 'Whitefield', 'MG Road', 'Electronic City', 'HSR Layout'],
   },
   {
     match: /\bchennai\b/i,
     lat: 13.0827,
     lng: 80.2707,
     radiusKm: 42,
-    stops: ['Chennai', 'T. Nagar', 'Anna Nagar', 'Velachery', 'Adyar', 'OMR'],
+    stops: ['Chennai', 'T. Nagar', 'Anna Nagar', 'Velachery', 'Adyar', 'OMR', 'Guindy'],
   },
   {
     match: /\bmumbai\b/i,
     lat: 19.076,
     lng: 72.8777,
     radiusKm: 42,
-    stops: ['Mumbai', 'Bandra', 'Andheri', 'Powai', 'Lower Parel', 'Colaba'],
+    stops: ['Mumbai', 'Bandra', 'Andheri', 'Powai', 'Lower Parel', 'Colaba', 'Worli'],
   },
   {
     match: /\b(new delhi|delhi|noida|gurgaon|gurugram)\b/i,
     lat: 28.6139,
     lng: 77.209,
     radiusKm: 45,
-    stops: ['New Delhi', 'Connaught Pl', 'Hauz Khas', 'CyberHub', 'Dwarka', 'Saket'],
+    stops: ['New Delhi', 'Connaught Pl', 'Hauz Khas', 'CyberHub', 'Dwarka', 'Saket', 'Vasant Kunj'],
   },
   {
     match: /\b(hyderabad|bachupally|kphp|kukatpally|miyapur|gachibowli|nanakramguda|hitec|madhapur|kondapur)\b/i,
     lat: 17.45,
     lng: 78.38,
     radiusKm: 50,
-    stops: ['Bachupally', 'KPHP', 'Gachibowli', 'Nanakramguda', 'Miyapur', 'HITEC City'],
+    stops: ['Bachupally', 'KPHP', 'Miyapur', 'HITEC City', 'Gachibowli', 'Nanakramguda', 'Madhapur'],
   },
 ];
 
-const DEFAULT_HYD_STOPS = ['Bachupally', 'KPHP', 'Gachibowli', 'Nanakramguda', 'Miyapur', 'HITEC City'];
+const DEFAULT_HYD_STOPS = ['Bachupally', 'KPHP', 'Miyapur', 'HITEC City', 'Gachibowli', 'Nanakramguda', 'Madhapur'];
 
 function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
   const rad = Math.PI / 180;
@@ -4064,11 +4064,11 @@ let splashRouteLoopTimer = null;
 function applySplashCityStops(stopsList) {
   if (!Array.isArray(stopsList) || stopsList.length < 3) return;
   const full = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     full.push(stopsList[i % stopsList.length]);
   }
   activeSplashStops = full;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const node = el(`ambSpot${i + 1}`);
     if (node) node.textContent = full[i];
   }
