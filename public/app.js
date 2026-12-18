@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=59';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=60';
 
 const CATEGORY_ICONS = {
   pin: '📍',
