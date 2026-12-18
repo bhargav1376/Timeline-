@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=49';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=50';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -986,13 +986,19 @@ async function updateLiveHud(pos, statusLabel = 'Live Auto-Track', forceAdopt = 
 
   if (pos.address) {
     el('detailAddress').textContent = pos.address;
+    rememberSplashCityContext(pos.lat, pos.lng, pos.address);
   } else {
     reverseGeocode(pos.lat, pos.lng).then((addr) => {
       if (addr) {
         if (state.livePosition) state.livePosition.address = addr;
         if (el('detailAddress')) el('detailAddress').textContent = addr;
+        rememberSplashCityContext(pos.lat, pos.lng, addr);
+      } else {
+        rememberSplashCityContext(pos.lat, pos.lng, '');
       }
-    }).catch(() => {});
+    }).catch(() => {
+      rememberSplashCityContext(pos.lat, pos.lng, '');
+    });
   }
 }
 
@@ -3876,26 +3882,210 @@ function updateLaunchSplash(statusText, pct = 50) {
   if (fill) fill.style.width = `${Math.max(12, Math.min(100, pct))}%`;
 }
 
+const SPLASH_CITY_STORAGE_KEY = 'geotimeline_last_city_splash';
+
+const REGIONAL_SPLASH_CITIES = [
+  {
+    match: /\baddanki\b/i,
+    lat: 15.811,
+    lng: 79.973,
+    radiusKm: 28,
+    stops: ['Addanki, AP', 'Ongole Rd', 'Gundlakamma', 'Medarametla', 'Darsi Rd', 'Podili'],
+  },
+  {
+    match: /\bnellore\b/i,
+    lat: 14.4426,
+    lng: 79.9865,
+    radiusKm: 35,
+    stops: ['Nellore, AP', 'Magunta Layout', 'Stonehousepet', 'Vedayapalem', 'Mypadu Rd', 'Kovur'],
+  },
+  {
+    match: /\bongole\b/i,
+    lat: 15.5057,
+    lng: 80.0499,
+    radiusKm: 28,
+    stops: ['Ongole, AP', 'Trunk Road', 'Santhapet', 'Kothapatnam', 'Addanki Rd', 'Chimakurthy'],
+  },
+  {
+    match: /\bvijayawada\b/i,
+    lat: 16.5062,
+    lng: 80.648,
+    radiusKm: 32,
+    stops: ['Vijayawada', 'Benz Circle', 'MG Road', 'Patamata', 'Gannavaram', 'Bhavanipuram'],
+  },
+  {
+    match: /\bguntur\b/i,
+    lat: 16.3067,
+    lng: 80.4365,
+    radiusKm: 28,
+    stops: ['Guntur, AP', 'Brodipet', 'Lakshmipuram', 'Arundelpet', 'Amaravati Rd', 'Mangalagiri'],
+  },
+  {
+    match: /\btirupati\b/i,
+    lat: 13.6288,
+    lng: 79.4192,
+    radiusKm: 32,
+    stops: ['Tirupati, AP', 'Alipiri', 'Tirumala', 'MR Palli', 'Renigunta', 'Chandragiri'],
+  },
+  {
+    match: /\b(visakhapatnam|vizag)\b/i,
+    lat: 17.6868,
+    lng: 83.2185,
+    radiusKm: 38,
+    stops: ['Vizag, AP', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda'],
+  },
+  {
+    match: /\b(bengaluru|bangalore)\b/i,
+    lat: 12.9716,
+    lng: 77.5946,
+    radiusKm: 42,
+    stops: ['Bengaluru', 'Indiranagar', 'Koramangala', 'Whitefield', 'MG Road', 'Electronic City'],
+  },
+  {
+    match: /\bchennai\b/i,
+    lat: 13.0827,
+    lng: 80.2707,
+    radiusKm: 42,
+    stops: ['Chennai', 'T. Nagar', 'Anna Nagar', 'Velachery', 'Adyar', 'OMR'],
+  },
+  {
+    match: /\bmumbai\b/i,
+    lat: 19.076,
+    lng: 72.8777,
+    radiusKm: 42,
+    stops: ['Mumbai', 'Bandra', 'Andheri', 'Powai', 'Lower Parel', 'Colaba'],
+  },
+  {
+    match: /\b(new delhi|delhi|noida|gurgaon|gurugram)\b/i,
+    lat: 28.6139,
+    lng: 77.209,
+    radiusKm: 45,
+    stops: ['New Delhi', 'Connaught Pl', 'Hauz Khas', 'CyberHub', 'Dwarka', 'Saket'],
+  },
+  {
+    match: /\b(hyderabad|bachupally|miyapur|gachibowli|kukatpally|hitec|madhapur|kondapur)\b/i,
+    lat: 17.45,
+    lng: 78.38,
+    radiusKm: 50,
+    stops: ['Bachupally', 'HITEC City', 'Miyapur', 'Gachibowli', 'Kukatpally', 'Madhapur'],
+  },
+];
+
+const DEFAULT_HYD_STOPS = ['Bachupally', 'HITEC City', 'Miyapur', 'Gachibowli', 'Kukatpally', 'Madhapur'];
+
+function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function resolveCityStopsList(lat, lng, address) {
+  const addrStr = String(address || '').trim();
+  if (addrStr) {
+    for (const region of REGIONAL_SPLASH_CITIES) {
+      if (region.match.test(addrStr)) {
+        const firstPart = addrStr.split(',')[0].trim().slice(0, 18);
+        if (firstPart && !region.stops.some((s) => s.toLowerCase().includes(firstPart.toLowerCase()))) {
+          return [firstPart, ...region.stops.slice(0, 5)];
+        }
+        return region.stops;
+      }
+    }
+  }
+  if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
+    for (const region of REGIONAL_SPLASH_CITIES) {
+      if (getSplashDistanceKm(Number(lat), Number(lng), region.lat, region.lng) <= region.radiusKm) {
+        return region.stops;
+      }
+    }
+  }
+  if (addrStr) {
+    const parts = addrStr
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s && !/^\d+$/.test(s));
+    if (parts.length > 0) {
+      const unique = [];
+      for (const p of parts) {
+        const shortName = p.slice(0, 16);
+        if (!unique.includes(shortName)) unique.push(shortName);
+      }
+      while (unique.length < 6) {
+        unique.push(DEFAULT_HYD_STOPS[unique.length] || 'Live Route');
+      }
+      return unique.slice(0, 6);
+    }
+  }
+  return DEFAULT_HYD_STOPS;
+}
+
+function rememberSplashCityContext(lat, lng, address) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+  try {
+    const prev = JSON.parse(localStorage.getItem(SPLASH_CITY_STORAGE_KEY) || '{}');
+    const next = {
+      lat: Number(lat),
+      lng: Number(lng),
+      address: String(address || prev.address || '').trim(),
+      updatedAt: Date.now(),
+    };
+    localStorage.setItem(SPLASH_CITY_STORAGE_KEY, JSON.stringify(next));
+    applySplashCityStops(resolveCityStopsList(next.lat, next.lng, next.address));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+let activeSplashStops = [...DEFAULT_HYD_STOPS];
 let splashRouteLoopTimer = null;
+let splashRouteTick = 0;
+
+function applySplashCityStops(stopsList) {
+  if (!Array.isArray(stopsList) || stopsList.length < 3) return;
+  const full = [];
+  for (let i = 0; i < 6; i++) {
+    full.push(stopsList[i % stopsList.length]);
+  }
+  activeSplashStops = full;
+  for (let i = 0; i < 6; i++) {
+    const node = el(`ambSpot${i + 1}`);
+    if (node) node.textContent = full[i];
+  }
+  if (el('splashStop1Label')) el('splashStop1Label').textContent = full[0];
+  if (el('splashStop2Label')) el('splashStop2Label').textContent = full[1];
+  if (el('splashStop3Label')) el('splashStop3Label').textContent = full[2];
+}
 
 function startSplashRouteShowcaseLoop() {
-  const routes = [
-    ['Bachupally, Hyd', 'Miyapur, Hyd', 'HITEC City, Hyd'],
-    ['Bachupally, Hyd', 'Kukatpally, Hyd', 'Gachibowli, Hyd'],
-    ['Bachupally, Hyd', 'Kondapur, Hyd', 'Madhapur, Hyd'],
-    ['Bachupally, Hyd', 'Nizampet, Hyd', 'Jubilee Hills, Hyd'],
-  ];
-  let idx = 0;
-  const applyStops = () => {
-    const [s1, s2, s3] = routes[idx % routes.length];
-    if (el('splashStop1Label')) el('splashStop1Label').textContent = s1;
-    if (el('splashStop2Label')) el('splashStop2Label').textContent = s2;
-    if (el('splashStop3Label')) el('splashStop3Label').textContent = s3;
-    idx += 1;
+  let initStops = DEFAULT_HYD_STOPS;
+  try {
+    const savedCity = JSON.parse(localStorage.getItem(SPLASH_CITY_STORAGE_KEY) || 'null');
+    if (savedCity && (savedCity.address || Number.isFinite(Number(savedCity.lat)))) {
+      initStops = resolveCityStopsList(savedCity.lat, savedCity.lng, savedCity.address);
+    } else if (state.points?.length) {
+      const latest = state.points[0];
+      initStops = resolveCityStopsList(latest.lat, latest.lng, latest.address);
+    }
+  } catch {
+    initStops = DEFAULT_HYD_STOPS;
+  }
+  applySplashCityStops(initStops);
+
+  const cycleCenterStops = () => {
+    const s = activeSplashStops;
+    const altOffset = splashRouteTick % 2;
+    if (el('splashStop1Label')) el('splashStop1Label').textContent = s[0];
+    if (el('splashStop2Label')) el('splashStop2Label').textContent = altOffset === 0 ? s[1] : s[3];
+    if (el('splashStop3Label')) el('splashStop3Label').textContent = altOffset === 0 ? s[2] : s[4];
+    splashRouteTick += 1;
   };
-  applyStops();
+  cycleCenterStops();
   if (splashRouteLoopTimer) clearInterval(splashRouteLoopTimer);
-  splashRouteLoopTimer = setInterval(applyStops, 2400);
+  splashRouteLoopTimer = setInterval(cycleCenterStops, 2400);
 }
 
 function dismissLaunchSplash() {
@@ -3959,6 +4149,10 @@ function dismissLaunchSplash() {
       renderSummary();
       renderPinsList();
       renderTimelineFeed();
+      if (cachedPts.length > 0 && !localStorage.getItem(SPLASH_CITY_STORAGE_KEY)) {
+        const latestCached = cachedPts[0];
+        applySplashCityStops(resolveCityStopsList(latestCached.lat, latestCached.lng, latestCached.address));
+      }
     }
   }
 

@@ -16,40 +16,47 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=49" />
+  <link rel="stylesheet" href="/styles.css?v=50" />
 </head>
 <body>
-  <!-- Animated 3D Logo & Live Hyderabad Route Launch Splash -->
+  <!-- Animated 3D Logo & Live City-Aware Dashed Route Launch Splash -->
   <div class="launch-splash" id="appLaunchSplash" role="status" aria-live="polite" aria-label="Loading GeoTimeline">
     <div class="launch-aurora a1" aria-hidden="true"></div>
     <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
 
-    <!-- Ambient Background Random Hyderabad Locations (Featuring Bachupally) -->
+    <!-- Ambient Borderless Dashed Route Trails & Text Stops (Top & Bottom Bands, Zero Overlap) -->
     <div class="launch-ambient-spots" aria-hidden="true">
+      <svg class="ambient-dash-svg top-arc" viewBox="0 0 400 100" preserveAspectRatio="none">
+        <path class="ambient-dash-path" d="M 28 32 Q 120 82, 200 58 T 372 32" />
+      </svg>
+      <svg class="ambient-dash-svg bot-arc" viewBox="0 0 400 100" preserveAspectRatio="none">
+        <path class="ambient-dash-path" d="M 28 38 Q 120 88, 200 68 T 372 38" />
+      </svg>
+
       <div class="ambient-spot sp-1 is-featured">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>Bachupally, Hyd • 17.5449°N</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot1">Bachupally</span>
       </div>
       <div class="ambient-spot sp-2">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>HITEC City, Hyd • Live</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot2">HITEC City</span>
       </div>
       <div class="ambient-spot sp-3">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>Miyapur, Hyd • 17.4968°N</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot3">Miyapur</span>
       </div>
       <div class="ambient-spot sp-4">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>Gachibowli, Hyd • Tracked</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot4">Gachibowli</span>
       </div>
       <div class="ambient-spot sp-5">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>Kukatpally, Hyd • Route</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot5">Kukatpally</span>
       </div>
       <div class="ambient-spot sp-6">
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span>Jubilee Hills, Hyd</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span id="ambSpot6">Madhapur</span>
       </div>
     </div>
 
@@ -65,11 +72,11 @@
         </div>
       </div>
 
-      <!-- Animated 3-Pin Hyderabad Route Showcase (Bachupally First -> Other Stops) -->
+      <!-- Borderless Animated 3-Pin Dashed Route -->
       <div class="launch-route-showcase" aria-hidden="true">
-        <svg class="launch-route-svg" viewBox="0 0 320 68" fill="none">
-          <path class="launch-route-bg" d="M36 46 C 95 14, 128 56, 160 32 C 194 10, 232 52, 284 22" stroke="rgba(125,211,252,0.28)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="5 5" />
-          <path class="launch-route-anim" d="M36 46 C 95 14, 128 56, 160 32 C 194 10, 232 52, 284 22" stroke="url(#splashRouteGrad)" stroke-width="3.8" stroke-linecap="round" />
+        <svg class="launch-route-svg" viewBox="0 0 320 56" fill="none">
+          <path class="launch-route-bg" d="M 42 32 Q 102 10, 160 28 T 278 20" stroke="rgba(186,230,253,0.28)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-anim" d="M 42 32 Q 102 10, 160 28 T 278 20" stroke="url(#splashRouteGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 7" />
           <defs>
             <linearGradient id="splashRouteGrad" x1="20" y1="0" x2="300" y2="0" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#34d399" />
@@ -84,7 +91,7 @@
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop1Label">Bachupally, Hyd</span>
+          <span class="splash-pin-label" id="splashStop1Label">Bachupally</span>
         </div>
 
         <div class="splash-pin-node p2">
@@ -92,7 +99,7 @@
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop2Label">Miyapur, Hyd</span>
+          <span class="splash-pin-label" id="splashStop2Label">HITEC City</span>
         </div>
 
         <div class="splash-pin-node p3">
@@ -100,7 +107,7 @@
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop3Label">HITEC City, Hyd</span>
+          <span class="splash-pin-label" id="splashStop3Label">Miyapur</span>
         </div>
       </div>
 
@@ -744,6 +751,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=49"></script>
+  <script type="module" src="/app.js?v=50"></script>
 </body>
 </html>
