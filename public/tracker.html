@@ -16,12 +16,43 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=48" />
+  <link rel="stylesheet" href="/styles.css?v=49" />
 </head>
 <body>
-  <!-- Animated 3D Logo & Live Location Finding Launch Splash -->
+  <!-- Animated 3D Logo & Live Hyderabad Route Launch Splash -->
   <div class="launch-splash" id="appLaunchSplash" role="status" aria-live="polite" aria-label="Loading GeoTimeline">
+    <div class="launch-aurora a1" aria-hidden="true"></div>
+    <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
+
+    <!-- Ambient Background Random Hyderabad Locations (Featuring Bachupally) -->
+    <div class="launch-ambient-spots" aria-hidden="true">
+      <div class="ambient-spot sp-1 is-featured">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>Bachupally, Hyd • 17.5449°N</span>
+      </div>
+      <div class="ambient-spot sp-2">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>HITEC City, Hyd • Live</span>
+      </div>
+      <div class="ambient-spot sp-3">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>Miyapur, Hyd • 17.4968°N</span>
+      </div>
+      <div class="ambient-spot sp-4">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>Gachibowli, Hyd • Tracked</span>
+      </div>
+      <div class="ambient-spot sp-5">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>Kukatpally, Hyd • Route</span>
+      </div>
+      <div class="ambient-spot sp-6">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        <span>Jubilee Hills, Hyd</span>
+      </div>
+    </div>
+
     <div class="launch-splash-stage">
       <div class="launch-radar-stage" aria-hidden="true">
         <span class="launch-sonar s1"></span>
@@ -34,20 +65,44 @@
         </div>
       </div>
 
-      <svg class="launch-route-svg" viewBox="0 0 260 44" fill="none" aria-hidden="true">
-        <path class="launch-route-bg" d="M12 32 C 58 8, 96 38, 134 18 C 172 2, 206 34, 248 14" stroke="rgba(56,189,248,0.22)" stroke-width="3" stroke-linecap="round" />
-        <path class="launch-route-anim" d="M12 32 C 58 8, 96 38, 134 18 C 172 2, 206 34, 248 14" stroke="url(#splashRouteGrad)" stroke-width="3.5" stroke-linecap="round" />
-        <circle class="launch-route-dot" cx="12" cy="32" r="4.5" fill="#34d399" />
-        <circle class="launch-route-dot d2" cx="134" cy="18" r="4.5" fill="#38bdf8" />
-        <circle class="launch-route-dot d3" cx="248" cy="14" r="5" fill="#ffffff" />
-        <defs>
-          <linearGradient id="splashRouteGrad" x1="0" y1="0" x2="260" y2="0" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stop-color="#34d399" />
-            <stop offset="50%" stop-color="#38bdf8" />
-            <stop offset="100%" stop-color="#ffffff" />
-          </linearGradient>
-        </defs>
-      </svg>
+      <!-- Animated 3-Pin Hyderabad Route Showcase (Bachupally First -> Other Stops) -->
+      <div class="launch-route-showcase" aria-hidden="true">
+        <svg class="launch-route-svg" viewBox="0 0 320 68" fill="none">
+          <path class="launch-route-bg" d="M36 46 C 95 14, 128 56, 160 32 C 194 10, 232 52, 284 22" stroke="rgba(125,211,252,0.28)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="5 5" />
+          <path class="launch-route-anim" d="M36 46 C 95 14, 128 56, 160 32 C 194 10, 232 52, 284 22" stroke="url(#splashRouteGrad)" stroke-width="3.8" stroke-linecap="round" />
+          <defs>
+            <linearGradient id="splashRouteGrad" x1="20" y1="0" x2="300" y2="0" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#34d399" />
+              <stop offset="50%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#fbbf24" />
+            </linearGradient>
+          </defs>
+        </svg>
+
+        <div class="splash-pin-node p1">
+          <span class="splash-pin-pulse"></span>
+          <span class="splash-pin-mark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          </span>
+          <span class="splash-pin-label" id="splashStop1Label">Bachupally, Hyd</span>
+        </div>
+
+        <div class="splash-pin-node p2">
+          <span class="splash-pin-pulse"></span>
+          <span class="splash-pin-mark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          </span>
+          <span class="splash-pin-label" id="splashStop2Label">Miyapur, Hyd</span>
+        </div>
+
+        <div class="splash-pin-node p3">
+          <span class="splash-pin-pulse"></span>
+          <span class="splash-pin-mark">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          </span>
+          <span class="splash-pin-label" id="splashStop3Label">HITEC City, Hyd</span>
+        </div>
+      </div>
 
       <h2 class="launch-splash-title">GeoTimeline</h2>
       <p class="launch-splash-status" id="splashStatusText">Finding live GPS location &amp; syncing timeline…</p>
@@ -689,6 +744,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=48"></script>
+  <script type="module" src="/app.js?v=49"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=48';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=49';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -3876,7 +3876,33 @@ function updateLaunchSplash(statusText, pct = 50) {
   if (fill) fill.style.width = `${Math.max(12, Math.min(100, pct))}%`;
 }
 
+let splashRouteLoopTimer = null;
+
+function startSplashRouteShowcaseLoop() {
+  const routes = [
+    ['Bachupally, Hyd', 'Miyapur, Hyd', 'HITEC City, Hyd'],
+    ['Bachupally, Hyd', 'Kukatpally, Hyd', 'Gachibowli, Hyd'],
+    ['Bachupally, Hyd', 'Kondapur, Hyd', 'Madhapur, Hyd'],
+    ['Bachupally, Hyd', 'Nizampet, Hyd', 'Jubilee Hills, Hyd'],
+  ];
+  let idx = 0;
+  const applyStops = () => {
+    const [s1, s2, s3] = routes[idx % routes.length];
+    if (el('splashStop1Label')) el('splashStop1Label').textContent = s1;
+    if (el('splashStop2Label')) el('splashStop2Label').textContent = s2;
+    if (el('splashStop3Label')) el('splashStop3Label').textContent = s3;
+    idx += 1;
+  };
+  applyStops();
+  if (splashRouteLoopTimer) clearInterval(splashRouteLoopTimer);
+  splashRouteLoopTimer = setInterval(applyStops, 2400);
+}
+
 function dismissLaunchSplash() {
+  if (splashRouteLoopTimer) {
+    clearInterval(splashRouteLoopTimer);
+    splashRouteLoopTimer = null;
+  }
   const splash = el('appLaunchSplash');
   if (!splash || splash.classList.contains('hidden') || splash.classList.contains('is-leaving')) return;
   splash.classList.add('is-leaving');
@@ -3889,6 +3915,7 @@ function dismissLaunchSplash() {
 
 (async function boot() {
   const splashStartedAt = Date.now();
+  startSplashRouteShowcaseLoop();
   el('btnSkipLaunchSplash')?.addEventListener('click', dismissLaunchSplash);
   const skipRevealTimer = setTimeout(() => {
     el('btnSkipLaunchSplash')?.classList.remove('hidden');
@@ -3981,7 +4008,7 @@ function dismissLaunchSplash() {
 
   updateLaunchSplash('Location & timeline ready!', 100);
   const elapsed = Date.now() - splashStartedAt;
-  const remainingIntroMs = Math.max(0, 1450 - elapsed);
+  const remainingIntroMs = Math.max(0, 2200 - elapsed);
   setTimeout(() => {
     clearTimeout(skipRevealTimer);
     clearTimeout(safetyDismissTimer);
