@@ -691,4 +691,43 @@ describe('liveTracker', () => {
     assert.equal(reloaded.getHostUserId(), '');
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('caps trackIntervalSec at 60 minutes (3600s) and preserves exact 5s cadence fixes', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exact-cadence-test-'));
+    const file = path.join(dir, 'timeline.json');
+    const store = new TimelineStorage(file);
+    assert.equal(store.normalizeTrackIntervalSec(9000), 3600);
+    assert.equal(store.normalizeTrackIntervalSec(3600), 3600);
+    assert.equal(store.normalizeTrackIntervalSec(5), 5);
+
+    const user = store.upsertUser({ name: 'ExactCadence', trackIntervalSec: 7200 });
+    assert.equal(user.trackIntervalSec, 3600);
+
+    store.addPoint({
+      lat: 17.426054,
+      lng: 78.32642,
+      userId: user.id,
+      intervalSec: 5,
+      exactTick: true,
+      timestamp: '2026-12-16T10:00:00.000Z',
+    });
+    store.addPoint({
+      lat: 17.426054,
+      lng: 78.32642,
+      userId: user.id,
+      intervalSec: 5,
+      exactTick: true,
+      timestamp: '2026-12-16T10:00:05.000Z',
+    });
+    store.addPoint({
+      lat: 17.426054,
+      lng: 78.32642,
+      userId: user.id,
+      intervalSec: 5,
+      exactTick: true,
+      timestamp: '2026-12-16T10:00:10.000Z',
+    });
+    assert.equal(store.getPoints().length, 3);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 });

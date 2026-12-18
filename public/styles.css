@@ -4930,3 +4930,353 @@ html[data-theme="light"] .id-stack-row {
   white-space: nowrap;
   user-select: all;
 }
+
+/* Interactive 3D GPS Cadence Core below Profile in Tracker Settings */
+.settings-3d-stage {
+  margin-top: 10px;
+  perspective: 920px;
+}
+
+.settings-3d-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 58, 138, 0.42));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow:
+    0 12px 26px rgba(2, 6, 23, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  transform-style: preserve-3d;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, box-shadow 0.2s;
+  overflow: hidden;
+}
+
+.settings-3d-card:hover {
+  border-color: rgba(56, 189, 248, 0.78);
+  box-shadow:
+    0 16px 32px rgba(37, 99, 235, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.settings-3d-card.is-pulsing {
+  animation: settingsCardPulse3d 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes settingsCardPulse3d {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.02) translateZ(12px); box-shadow: 0 18px 38px rgba(16, 185, 129, 0.38); }
+  100% { transform: scale(1); }
+}
+
+html[data-theme="light"] .settings-3d-card {
+  background: linear-gradient(135deg, #ffffff, #eff6ff);
+  border-color: rgba(37, 99, 235, 0.32);
+  box-shadow:
+    0 10px 24px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.settings-3d-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--glare-x, 30%) var(--glare-y, 20%), rgba(56, 189, 248, 0.22), transparent 62%);
+  opacity: 0.75;
+}
+
+.settings-3d-orb {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: none;
+  background: radial-gradient(circle at 32% 30%, rgba(56, 189, 248, 0.35), rgba(37, 99, 235, 0.12));
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transform: translateZ(18px);
+  transform-style: preserve-3d;
+  transition: transform 0.2s ease;
+}
+
+.settings-3d-orb:hover {
+  transform: translateZ(26px) scale(1.07);
+}
+
+.settings-3d-orb:active {
+  transform: translateZ(12px) scale(0.95);
+}
+
+.settings-3d-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  border: 1.6px solid rgba(56, 189, 248, 0.65);
+  pointer-events: none;
+}
+
+.settings-3d-ring.ring-a {
+  animation: orbSpinX 4.2s linear infinite;
+}
+
+.settings-3d-ring.ring-b {
+  inset: 6px;
+  border-color: rgba(16, 185, 129, 0.72);
+  animation: orbSpinY 3.4s linear infinite reverse;
+}
+
+.settings-3d-ring.ring-c {
+  inset: -2px;
+  border: 1px dashed rgba(96, 165, 250, 0.48);
+  animation: orbSpinZ 7s linear infinite;
+}
+
+.settings-3d-card.is-paused .settings-3d-ring {
+  animation-play-state: paused;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+@keyframes orbSpinX {
+  0% { transform: rotateX(62deg) rotateZ(0deg); }
+  100% { transform: rotateX(62deg) rotateZ(360deg); }
+}
+
+@keyframes orbSpinY {
+  0% { transform: rotateY(64deg) rotateZ(0deg); }
+  100% { transform: rotateY(64deg) rotateZ(360deg); }
+}
+
+@keyframes orbSpinZ {
+  0% { transform: rotateZ(0deg); }
+  100% { transform: rotateZ(360deg); }
+}
+
+.settings-3d-core {
+  position: relative;
+  z-index: 2;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #2563eb, #06b6d4);
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.55);
+}
+
+.settings-3d-card.is-paused .settings-3d-core {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  box-shadow: 0 4px 12px rgba(245, 158, 11, 0.45);
+}
+
+.settings-3d-telemetry {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transform: translateZ(12px);
+}
+
+.settings-3d-toprow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.settings-3d-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #6ee7b7;
+}
+
+html[data-theme="light"] .settings-3d-badge {
+  color: #047857;
+}
+
+.settings-3d-card.is-paused .settings-3d-badge {
+  color: #fbbf24;
+}
+
+html[data-theme="light"] .settings-3d-card.is-paused .settings-3d-badge {
+  color: #b45309;
+}
+
+.settings-3d-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  animation: pulseDot 1.3s ease-in-out infinite;
+}
+
+.settings-3d-card.is-paused .settings-3d-dot {
+  background: #f59e0b;
+  box-shadow: none;
+  animation: none;
+}
+
+.settings-3d-countdown {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: #bae6fd;
+}
+
+html[data-theme="light"] .settings-3d-countdown {
+  color: #1d4ed8;
+}
+
+.settings-3d-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+
+.settings-3d-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #38bdf8, #3b82f6);
+  transition: width 0.16s linear;
+}
+
+.settings-3d-card.is-paused .settings-3d-bar-fill {
+  background: #f59e0b;
+}
+
+.settings-3d-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-3d-chip {
+  flex: 1;
+  height: 27px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.48);
+  background: rgba(37, 99, 235, 0.26);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.15s, border-color 0.15s;
+}
+
+.settings-3d-chip:hover {
+  transform: translateY(-1px);
+  background: linear-gradient(135deg, #2563eb, #0284c7);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .settings-3d-chip {
+  background: #dbeafe;
+  border-color: rgba(37, 99, 235, 0.42);
+  color: #1d4ed8;
+}
+
+html[data-theme="light"] .settings-3d-chip:hover {
+  background: linear-gradient(135deg, #2563eb, #1d4ed8);
+  color: #ffffff;
+}
+
+.settings-3d-step {
+  width: 28px;
+  height: 27px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s, background 0.15s;
+}
+
+.settings-3d-step:hover {
+  transform: translateY(-1px);
+  border-color: #38bdf8;
+  background: rgba(37, 99, 235, 0.32);
+  color: #ffffff;
+}
+
+html[data-theme="light"] .settings-3d-step {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #1e293b;
+}
+
+html[data-theme="light"] .settings-3d-step:hover {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  color: #1d4ed8;
+}
+
+/* Brand-New User Creation Banner inside Profile Modal */
+.new-profile-hero-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin: 8px 0 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(37, 99, 235, 0.22));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.16);
+}
+
+html[data-theme="light"] .new-profile-hero-banner {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(37, 99, 235, 0.1));
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.new-profile-spark {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #10b981, #2563eb);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 800;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.35);
+}
+
+.new-profile-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.new-profile-banner-text strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.new-profile-banner-text span {
+  font-size: 11px;
+  color: var(--text-muted);
+}

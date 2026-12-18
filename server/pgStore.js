@@ -123,7 +123,7 @@ class PgTimelineAdapter {
         contact: r.contact || '',
         avatarColor: r.avatar_color || '#2563eb',
         trackingActive: r.tracking_active !== false,
-        trackIntervalSec: Number.isFinite(intervalNum) && intervalNum >= 1 ? Math.round(intervalNum) : 5,
+        trackIntervalSec: Number.isFinite(intervalNum) && intervalNum >= 1 ? Math.min(3600, Math.round(intervalNum)) : 5,
         settings: r.user_settings && typeof r.user_settings === 'object' ? r.user_settings : {},
         createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         updatedAt: r.updated_at instanceof Date ? r.updated_at.toISOString() : String(r.updated_at),
@@ -266,7 +266,7 @@ class PgTimelineAdapter {
         if (op.type === 'upsertUser') {
           const u = op.user;
           const intervalSec = Number.isFinite(Number(u.trackIntervalSec)) && Number(u.trackIntervalSec) >= 1
-            ? Math.min(86400, Math.round(Number(u.trackIntervalSec)))
+            ? Math.min(3600, Math.round(Number(u.trackIntervalSec)))
             : 5;
           await client.query(
             `INSERT INTO gt_users (id, user_code, name, contact, avatar_color, tracking_active, track_interval_sec, user_settings, created_at, updated_at)

@@ -87,6 +87,12 @@ function validatePoint(input) {
   const allowedSources = new Set(['gps', 'manual', 'simulated', 'import']);
   const source = allowedSources.has(input.source) ? input.source : 'gps';
 
+  const rawInterval = Number(input.intervalSec);
+  const intervalSec =
+    Number.isFinite(rawInterval) && rawInterval >= 1
+      ? Math.min(3600, Math.max(1, Math.round(rawInterval)))
+      : null;
+
   return {
     point: {
       id: typeof input.id === 'string' && input.id.trim() ? input.id.trim() : null,
@@ -103,6 +109,8 @@ function validatePoint(input) {
       address: typeof input.address === 'string' ? input.address.trim().slice(0, 240) : '',
       userId: typeof input.userId === 'string' ? input.userId.trim().slice(0, 80) : '',
       userName: typeof input.userName === 'string' ? input.userName.trim().slice(0, 80) : '',
+      ...(intervalSec !== null ? { intervalSec } : {}),
+      ...(input.exactTick === true ? { exactTick: true } : {}),
     },
   };
 }

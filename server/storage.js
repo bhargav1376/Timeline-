@@ -295,12 +295,14 @@ class TimelineStorage {
   }
 
   _isSameSpot(a, b) {
-    return (
-      (a.userId || '') === (b.userId || '') &&
-      Math.abs(a.lat - b.lat) < 0.000001 &&
-      Math.abs(a.lng - b.lng) < 0.000001 &&
-      Math.abs(Date.parse(a.timestamp) - Date.parse(b.timestamp)) <= 8000
-    );
+    if ((a.userId || '') !== (b.userId || '')) return false;
+    if (Math.abs(a.lat - b.lat) >= 0.000001 || Math.abs(a.lng - b.lng) >= 0.000001) return false;
+    const hasInterval = Boolean(a.exactTick || b.exactTick || a.intervalSec || b.intervalSec);
+    const intervalMs = Number(b.intervalSec || a.intervalSec || 5) * 1000;
+    const dedupWindowMs = hasInterval
+      ? Math.max(700, Math.min(8000, intervalMs - 250))
+      : 8000;
+    return Math.abs(Date.parse(a.timestamp) - Date.parse(b.timestamp)) <= dedupWindowMs;
   }
 
   _mergeMetadata(target, source) {
@@ -434,7 +436,7 @@ class TimelineStorage {
   normalizeTrackIntervalSec(val, fallback = 5) {
     const n = Number(val);
     if (!Number.isFinite(n) || n < 1) return fallback;
-    return Math.min(86400, Math.max(1, Math.round(n)));
+    return Math.min(3600, Math.max(1, Math.round(n)));
   }
 
   sanitizeUserSettings(input, existing = {}) {

@@ -441,6 +441,17 @@ async function saveAndLaunchTracker() {
     sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
     localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(data.user));
     rememberKnownProfile(data.user);
+    if (window.GeoTimelineNative && typeof window.GeoTimelineNative.syncSession === 'function') {
+      window.GeoTimelineNative.syncSession(
+        JSON.stringify({
+          apiBaseUrl: window.location.origin,
+          userId: data.user.id,
+          userName: data.user.name,
+          trackingActive: data.user.trackingActive !== false,
+          trackIntervalSec: data.user.trackIntervalSec || 5,
+        })
+      );
+    }
   } catch {
     // Ignore storage errors
   }
@@ -530,6 +541,10 @@ function initInstall() {
   });
 
   const handleInstall = async () => {
+    if (window.GeoTimelineNative) {
+      showLandingToast('Running inside GeoTimeline Native App.');
+      return;
+    }
     if (deferredPrompt) {
       deferredPrompt.prompt();
       await deferredPrompt.userChoice;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'geotimeline-shell-v46';
+const CACHE_NAME = 'geotimeline-shell-v47';
 const DB_NAME = 'geotimeline-bg-db';
 const STORE_NAME = 'pendingPoints';
 
@@ -17,6 +17,8 @@ const SHELL_ASSETS = [
   '/app.js',
   '/admin.js',
   '/manifest.webmanifest',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
   '/icons/icon-192.svg',
   '/icons/icon-512.svg',
 ];

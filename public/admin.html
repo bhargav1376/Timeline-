@@ -7,9 +7,11 @@
   <title>GeoTimeline Console — All Users &amp; Timelines</title>
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/icon-192.png" type="image/png" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <link rel="stylesheet" href="/styles.css?v=46" />
+  <link rel="stylesheet" href="/styles.css?v=47" />
 </head>
 
 <body>
@@ -438,7 +440,7 @@
       </div>
 
       <div class="modal-field">
-        <span>Tracking Time Frame (GPS Interval)</span>
+        <span>Tracking Time Frame (GPS Interval • Max 60 min)</span>
         <div class="interval-pills-row" id="adminManageIntervalPills">
           <button type="button" class="interval-pill" data-admin-interval="1">1s</button>
           <button type="button" class="interval-pill" data-admin-interval="5">5s</button>
@@ -447,10 +449,10 @@
           <button type="button" class="interval-pill" data-admin-interval-custom="true">Custom</button>
         </div>
         <div class="interval-custom-row hidden" id="adminManageCustomIntervalWrap">
-          <input type="number" id="adminManageCustomSec" min="1" max="3600" value="5" placeholder="Value" />
+          <input type="number" id="adminManageCustomSec" min="1" max="3600" value="5" placeholder="1–3600" />
           <select id="adminManageCustomUnit" aria-label="Time frame unit">
-            <option value="sec">sec</option>
-            <option value="min">min</option>
+            <option value="sec">sec (max 3600)</option>
+            <option value="min">min (max 60)</option>
           </select>
           <button type="button" class="btn-settings-accent" id="btnAdminApplyCustomInterval">Apply</button>
         </div>
@@ -530,7 +532,7 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
-  <script type="module" src="/admin.js?v=46"></script>
+  <script type="module" src="/admin.js?v=47"></script>
 </body>
 
 </html>

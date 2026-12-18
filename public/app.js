@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=46';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=47';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -68,6 +68,9 @@ const state = {
   theme: 'dark',
   watchId: null,
   gpsPollTimer: null,
+  nextTickTargetAt: 0,
+  latestSensorPos: null,
+  latestSensorReceivedAt: 0,
   browserGpsActive: false,
   locationPermissionState: 'unknown',
   trackingActive: true,
@@ -77,6 +80,7 @@ const state = {
   lastGeoLookupCoords: null,
   livePosition: null,
   hasCenteredInitially: false,
+  lastCustomIntervalUnit: '',
   config: { googleMapsApiKey: '', useGoogleJsSdk: false },
   mapMode: 'canvas', // 'google' | 'leaflet' | 'canvas'
   hasLeaflet: typeof window.L !== 'undefined',
@@ -108,7 +112,7 @@ function loadTrackerSettings() {
       else if (raw.syncMode === 'saver') trackIntervalSec = 15;
       else trackIntervalSec = 5;
     }
-    trackIntervalSec = Math.min(86400, Math.max(1, Math.round(trackIntervalSec)));
+    trackIntervalSec = Math.min(3600, Math.max(1, Math.round(trackIntervalSec)));
     return {
       trackIntervalSec,
       mapLayer: typeof raw.mapLayer === 'string' && raw.mapLayer ? raw.mapLayer : '',
@@ -155,10 +159,28 @@ async function saveTrackerSettingsToServer() {
 }
 
 function getTrackerPollIntervalMs() {
-  const sec = Number(state.trackerSettings?.trackIntervalSec || 5);
-  if (sec <= 3) return 3000;
-  if (sec <= 10) return 5000;
-  return Math.min(15000, Math.max(5000, sec * 1000));
+  const sec = Math.max(1, Math.min(3600, Number(state.trackerSettings?.trackIntervalSec || 5)));
+  if (sec <= 3) return 2500;
+  if (sec <= 10) return Math.max(3000, sec * 1000);
+  return 15000;
+}
+
+function syncNativeAndroidBridge() {
+  const bridge = window.GeoTimelineNative;
+  if (!bridge || typeof bridge.syncSession !== 'function') return;
+  try {
+    bridge.syncSession(
+      JSON.stringify({
+        apiBaseUrl: window.location.origin,
+        userId: state.profile?.id || '',
+        userName: state.profile?.name || '',
+        trackingActive: Boolean(state.trackingActive && state.profile?.id),
+        trackIntervalSec: Math.max(1, Math.min(3600, Number(state.trackerSettings?.trackIntervalSec || 5))),
+      })
+    );
+  } catch {
+    // Ignore native bridge mismatch
+  }
 }
 
 function restartTrackerPollTimer() {
@@ -975,8 +997,11 @@ async function updateLiveHud(pos, statusLabel = 'Live Auto-Track', forceAdopt = 
 }
 
 async function persistPoint(pointPayload) {
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
   const payload = {
     ...pointPayload,
+    intervalSec: pointPayload.intervalSec || intervalSec,
+    exactTick: Boolean(pointPayload.exactTick),
     userId: state.profile?.id || pointPayload.userId || '',
     userName: state.profile?.name || pointPayload.userName || '',
   };
@@ -1072,8 +1097,74 @@ function hideLocationPermissionGate() {
   el('locationPermissionGate')?.classList.add('hidden');
 }
 
+async function recordPosPoint(pos, { exactTick = true } = {}) {
+  if (!pos || !state.trackingActive) return;
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+  const stamped = {
+    ...pos,
+    timestamp: exactTick ? new Date().toISOString() : pos.timestamp || new Date().toISOString(),
+    intervalSec,
+    exactTick,
+  };
+  if (state.livePosition?.altitude && (!stamped.altitude || Number(stamped.altitude) <= 0)) {
+    stamped.altitude = state.livePosition.altitude;
+  }
+  if (state.livePosition?.address && !stamped.address) {
+    stamped.address = state.livePosition.address;
+  }
+
+  state.lastBrowserFix = stamped;
+  state.lastFixRecordedAt = Date.now();
+  if (typeof window.__refreshSettings3dTelemetry === 'function') {
+    window.__refreshSettings3dTelemetry(true);
+  }
+
+  const uid = state.profile?.id || '';
+  const tempId = `pt_opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const optimisticPt = {
+    ...stamped,
+    id: tempId,
+    source: 'gps',
+    userId: uid,
+    userName: state.profile?.name || '',
+  };
+  const matchesSelectedDay =
+    state.activeDate === 'all' || getLocalDateStr(optimisticPt.timestamp) === state.activeDate;
+  if (matchesSelectedDay) {
+    state.points = [optimisticPt, ...(state.points || [])];
+    state.chronologicalPoints = [...state.points].sort(
+      (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+    );
+    if (uid) {
+      const cached = getUserCacheJson('geotimeline_cache_points', uid, []);
+      setUserCacheJson('geotimeline_cache_points', uid, [optimisticPt, ...cached].slice(0, 350));
+    }
+    renderSummary();
+    renderTimelineFeed();
+    renderMapOverlays();
+  }
+
+  persistPoint({ ...stamped, source: 'gps' })
+    .then((savedPt) => {
+      if (savedPt && savedPt.id) {
+        const idx = state.points.findIndex((p) => p.id === tempId);
+        if (idx >= 0) {
+          state.points[idx] = savedPt;
+          state.chronologicalPoints = [...state.points].sort(
+            (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
+          );
+          renderTimelineFeed();
+        }
+      }
+      return loadTimeline(true);
+    })
+    .catch(() => {});
+}
+
 async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = false } = {}) {
   state.lastGpsCallbackAt = Date.now();
+  state.latestSensorPos = pos;
+  state.latestSensorReceivedAt = Date.now();
   state.locationPermissionState = 'granted';
   hideLocationPermissionGate();
   await updateLiveHud(pos, 'Live GPS', forceAdopt);
@@ -1084,63 +1175,17 @@ async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = f
 
   if (!state.trackingActive) return;
 
-  const changed =
-    forceAdopt ||
-    !state.lastBrowserFix ||
-    state.lastBrowserFix.lat !== pos.lat ||
-    state.lastBrowserFix.lng !== pos.lng;
-
-  const intervalMs = Math.max(1000, Number(state.trackerSettings?.trackIntervalSec || 5) * 1000);
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+  const intervalMs = intervalSec * 1000;
   const elapsedSinceRecord = Date.now() - (state.lastFixRecordedAt || 0);
-  const intervalDue = !state.lastFixRecordedAt || elapsedSinceRecord >= intervalMs - 200;
+  const firstOrForced = forceAdopt || !state.lastFixRecordedAt;
+  const significantMove =
+    !state.lastBrowserFix ||
+    Math.abs(state.lastBrowserFix.lat - pos.lat) >= 0.00001 ||
+    Math.abs(state.lastBrowserFix.lng - pos.lng) >= 0.00001;
 
-  if (changed && (forceAdopt || intervalDue)) {
-    if (state.livePosition?.altitude) pos.altitude = state.livePosition.altitude;
-    if (state.livePosition?.address) pos.address = state.livePosition.address;
-    state.lastBrowserFix = pos;
-    state.lastFixRecordedAt = Date.now();
-
-    // Instant optimistic timeline render so new coordinates appear immediately without waiting for network
-    const uid = state.profile?.id || '';
-    const tempId = `pt_opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const optimisticPt = {
-      ...pos,
-      id: tempId,
-      source: 'gps',
-      userId: uid,
-      userName: state.profile?.name || '',
-    };
-    const matchesSelectedDay =
-      state.activeDate === 'all' || getLocalDateStr(optimisticPt.timestamp) === state.activeDate;
-    if (matchesSelectedDay) {
-      state.points = [optimisticPt, ...(state.points || [])];
-      state.chronologicalPoints = [...state.points].sort(
-        (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
-      );
-      if (uid) {
-        const cached = getUserCacheJson('geotimeline_cache_points', uid, []);
-        setUserCacheJson('geotimeline_cache_points', uid, [optimisticPt, ...cached].slice(0, 350));
-      }
-      renderSummary();
-      renderTimelineFeed();
-      renderMapOverlays();
-    }
-
-    persistPoint({ ...pos, source: 'gps' })
-      .then((savedPt) => {
-        if (savedPt && savedPt.id) {
-          const idx = state.points.findIndex((p) => p.id === tempId);
-          if (idx >= 0) {
-            state.points[idx] = savedPt;
-            state.chronologicalPoints = [...state.points].sort(
-              (a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)
-            );
-            renderTimelineFeed();
-          }
-        }
-        return loadTimeline(true);
-      })
-      .catch(() => {});
+  if (firstOrForced || (significantMove && elapsedSinceRecord >= intervalMs - 180)) {
+    await recordPosPoint(pos, { exactTick: !firstOrForced });
   }
 }
 
@@ -1154,6 +1199,7 @@ function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGa
       return;
     }
 
+    const intervalMs = Math.max(1000, Number(state.trackerSettings?.trackIntervalSec || 5) * 1000);
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         const pos = buildGeoPosFromCoords(position);
@@ -1168,16 +1214,100 @@ function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGa
         }
         resolve(null);
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      { enableHighAccuracy: true, maximumAge: forceAdopt ? 0 : Math.min(1500, Math.floor(intervalMs * 0.4)), timeout: 8000 }
     );
   });
 }
 
+async function runExactCadenceStep() {
+  if (!state.browserGpsActive || !state.trackingActive || state.locationPermissionState !== 'granted') return;
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+  const intervalMs = intervalSec * 1000;
+  const now = Date.now();
+  const sensorAge = now - (state.latestSensorReceivedAt || 0);
+  const freshThreshold = Math.min(1800, Math.max(700, Math.round(intervalMs * 0.45)));
+
+  if (state.latestSensorPos && sensorAge <= freshThreshold) {
+    await recordPosPoint(state.latestSensorPos, { exactTick: true });
+    return;
+  }
+
+  let settled = false;
+  await new Promise((resolve) => {
+    const guardMs = Math.min(2800, Math.max(850, Math.round(intervalMs * 0.7)));
+    const guardTimer = setTimeout(async () => {
+      if (settled) return;
+      settled = true;
+      if (state.latestSensorPos && state.trackingActive) {
+        await recordPosPoint(state.latestSensorPos, { exactTick: true });
+      }
+      resolve();
+    }, guardMs);
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guardTimer);
+        const pos = buildGeoPosFromCoords(position);
+        state.latestSensorPos = pos;
+        state.latestSensorReceivedAt = Date.now();
+        state.lastGpsCallbackAt = Date.now();
+        await updateLiveHud(pos, 'Live GPS', false);
+        if (state.trackingActive) {
+          await recordPosPoint(pos, { exactTick: true });
+        }
+        resolve();
+      },
+      async (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guardTimer);
+        if (err && err.code === 1) {
+          state.locationPermissionState = 'denied';
+          stopSilentBrowserGps();
+          showLocationPermissionGate('denied');
+        } else if (state.latestSensorPos && state.trackingActive) {
+          await recordPosPoint(state.latestSensorPos, { exactTick: true });
+        }
+        resolve();
+      },
+      { enableHighAccuracy: true, maximumAge: Math.min(1200, Math.floor(intervalMs * 0.35)), timeout: guardMs }
+    );
+  });
+}
+
+function scheduleNextExactTick() {
+  if (!state.browserGpsActive || !state.trackingActive) return;
+  if (state.gpsPollTimer) {
+    clearTimeout(state.gpsPollTimer);
+    state.gpsPollTimer = null;
+  }
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+  const intervalMs = intervalSec * 1000;
+  const now = Date.now();
+  const baseAt = state.nextTickTargetAt && state.nextTickTargetAt > 0 ? state.nextTickTargetAt : (state.lastFixRecordedAt || now);
+  let targetAt = baseAt + intervalMs;
+  if (targetAt <= now + 80) {
+    targetAt = now + intervalMs;
+  }
+  state.nextTickTargetAt = targetAt;
+  const delayMs = Math.max(150, targetAt - now);
+
+  state.gpsPollTimer = setTimeout(async () => {
+    state.gpsPollTimer = null;
+    if (!state.browserGpsActive || !state.trackingActive) return;
+    await runExactCadenceStep();
+    scheduleNextExactTick();
+  }, delayMs);
+}
+
 function startSilentBrowserGps() {
   if (!state.trackingActive || !navigator.geolocation || state.browserGpsActive) return;
-  const intervalSec = Math.max(1, Number(state.trackerSettings?.trackIntervalSec || 5));
-  const pollMs = Math.max(1000, intervalSec * 1000);
+  const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+  const pollMs = intervalSec * 1000;
   state.browserGpsActive = true;
+  state.nextTickTargetAt = state.lastFixRecordedAt || Date.now();
   state.watchId = navigator.geolocation.watchPosition(
     async (position) => {
       if (!state.trackingActive) return;
@@ -1194,22 +1324,11 @@ function startSilentBrowserGps() {
         showLocationPermissionGate('denied');
       }
     },
-    { enableHighAccuracy: true, maximumAge: Math.min(3000, pollMs), timeout: 15000 }
+    { enableHighAccuracy: true, maximumAge: Math.min(2000, pollMs), timeout: 15000 }
   );
 
-  // Active GPS cadence timer synced to the user's configured time frame (1s, 5s, 10s, 30s, or custom)
-  if (!state.gpsPollTimer) {
-    state.gpsPollTimer = setInterval(() => {
-      if (
-        document.visibilityState === 'visible' &&
-        state.trackingActive &&
-        state.locationPermissionState === 'granted' &&
-        Date.now() - (state.lastGpsCallbackAt || 0) >= pollMs - 250
-      ) {
-        captureImmediateGpsFix({ centerMap: false, forceAdopt: false, enforceGateOnDeny: true });
-      }
-    }, pollMs);
-  }
+  // Exact drift-corrected GPS cadence scheduler (records strictly on 1s, 5s, 10s, ..., up to 3600s)
+  scheduleNextExactTick();
 }
 
 function restartSilentBrowserGps() {
@@ -1328,12 +1447,13 @@ async function loadTimeline(silent = false) {
   }
 
   if (Number.isFinite(Number(data.trackIntervalSec)) && Number(data.trackIntervalSec) >= 1) {
-    const srvSec = Math.min(86400, Math.max(1, Math.round(Number(data.trackIntervalSec))));
+    const srvSec = Math.min(3600, Math.max(1, Math.round(Number(data.trackIntervalSec))));
     if (state.trackerSettings.trackIntervalSec !== srvSec) {
       state.trackerSettings.trackIntervalSec = srvSec;
       saveTrackerSettings();
       restartSilentBrowserGps();
       restartTrackerPollTimer();
+      syncNativeAndroidBridge();
     }
   }
 
@@ -2117,17 +2237,26 @@ function bindEvents() {
   });
   el('btnSwitchNewProfile')?.addEventListener('click', () => {
     state.creatingNewProfile = true;
+    setProfileModalTab('create');
     el('profileNameInput').value = '';
     el('profileContactInput').value = '';
-    const idBadge = el('profileIdBadge');
-    if (idBadge) {
-      idBadge.innerHTML = '<span class="tiny-meta" style="color:#60a5fa;">Creating brand-new unique user account</span>';
-      idBadge.classList.remove('hidden');
+    if (el('profileRestoreIdInput')) el('profileRestoreIdInput').value = '';
+    el('profileIdBadge')?.classList.add('hidden');
+    el('newProfileHeroBanner')?.classList.remove('hidden');
+    el('profileModalTabs')?.classList.remove('hidden');
+    if (el('profileModalTitle')) el('profileModalTitle').textContent = 'Create New Account';
+    if (el('profileModalSubtitle')) {
+      el('profileModalSubtitle').textContent = 'Set up a new profile or sign in using an existing Unique ID.';
     }
+    if (el('btnSaveProfileModal')) el('btnSaveProfileModal').textContent = 'Create & Launch →';
     el('btnSwitchNewProfile')?.classList.add('hidden');
+    el('btnCancelNewProfile')?.classList.toggle('hidden', !state.profile?.id);
     setProfileEditingMode(true);
     updateProfileBadgePreview();
     el('profileNameInput').focus();
+  });
+  el('btnCancelNewProfile')?.addEventListener('click', () => {
+    openProfileModal();
   });
   el('btnEditProfileMode')?.addEventListener('click', () => {
     setProfileEditingMode(true);
@@ -2285,8 +2414,63 @@ function bindEvents() {
     return `Tracking GPS every ${sec} second${sec === 1 ? '' : 's'}`;
   };
 
+  let settingsTelemetryTimer = null;
+  const formatCompactInterval = (sec) => {
+    if (sec >= 60 && sec % 60 === 0) return `${sec / 60}m`;
+    return `${sec}s`;
+  };
+
+  const refreshSettings3dTelemetry = (pulse = false) => {
+    const modal = el('trackerSettingsModal');
+    const card = el('settings3dCard');
+    if (!modal || modal.classList.contains('hidden') || !card) return;
+    const sec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+    const intervalMs = sec * 1000;
+    const isRunning = Boolean(state.trackingActive);
+    card.classList.toggle('is-paused', !isRunning);
+    if (pulse) {
+      card.classList.remove('is-pulsing');
+      void card.offsetWidth;
+      card.classList.add('is-pulsing');
+    }
+    const labelStr = formatCompactInterval(sec);
+    if (el('settings3dOrbLabel')) el('settings3dOrbLabel').textContent = labelStr;
+    if (el('settings3dStatusText')) {
+      el('settings3dStatusText').textContent = isRunning ? `EXACT ${labelStr.toUpperCase()} SYNC` : 'SYNC PAUSED';
+    }
+    const countdownEl = el('settings3dCountdown');
+    const barEl = el('settings3dProgressBar');
+    if (!isRunning) {
+      if (countdownEl) countdownEl.textContent = 'Paused';
+      if (barEl) barEl.style.width = '12%';
+      return;
+    }
+    const targetAt = state.nextTickTargetAt || (state.lastFixRecordedAt || Date.now()) + intervalMs;
+    const remainingMs = Math.max(0, targetAt - Date.now());
+    const clampedRem = Math.min(intervalMs, remainingMs);
+    const pct = Math.max(6, Math.min(100, ((intervalMs - clampedRem) / intervalMs) * 100));
+    if (countdownEl) {
+      if (clampedRem >= 60000) {
+        const m = Math.floor(clampedRem / 60000);
+        const s = Math.ceil((clampedRem % 60000) / 1000);
+        countdownEl.textContent = `Next in ${m}m ${String(s).padStart(2, '0')}s`;
+      } else {
+        countdownEl.textContent = `Next in ${(clampedRem / 1000).toFixed(1)}s`;
+      }
+    }
+    if (barEl) barEl.style.width = `${pct.toFixed(1)}%`;
+  };
+  window.__refreshSettings3dTelemetry = refreshSettings3dTelemetry;
+
+  const stopSettingsTelemetryLoop = () => {
+    if (settingsTelemetryTimer) {
+      clearInterval(settingsTelemetryTimer);
+      settingsTelemetryTimer = null;
+    }
+  };
+
   const renderTrackerIntervalUI = (forceShowCustom = false) => {
-    const sec = Math.max(1, Math.min(86400, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
+    const sec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
     const presets = [1, 5, 10, 30];
     const isPreset = presets.includes(sec);
     const pillsWrap = el('settingsIntervalPills');
@@ -2304,15 +2488,22 @@ function bindEvents() {
     }
     const unitSel = el('settingsCustomIntervalUnit');
     const valInput = el('settingsCustomIntervalInput');
-    const useMinutes = sec >= 60 && sec % 60 === 0;
+    const useMinutes =
+      state.lastCustomIntervalUnit === 'min'
+        ? sec >= 60 && sec % 60 === 0
+        : state.lastCustomIntervalUnit === 'sec'
+          ? false
+          : sec >= 60 && sec % 60 === 0;
     if (unitSel) unitSel.value = useMinutes ? 'min' : 'sec';
     if (valInput) {
-      valInput.max = useMinutes ? '1440' : '3600';
+      valInput.max = useMinutes ? '60' : '3600';
+      valInput.placeholder = useMinutes ? '1–60' : '1–3600';
       valInput.value = String(useMinutes ? sec / 60 : sec);
     }
     if (el('settingsIntervalCaption')) {
-      el('settingsIntervalCaption').textContent = formatIntervalCaption(sec);
+      el('settingsIntervalCaption').textContent = `${formatIntervalCaption(sec)} • Max 60 min`;
     }
+    refreshSettings3dTelemetry(false);
   };
 
   const getCustomIntervalSecondsFromUI = () => {
@@ -2320,7 +2511,7 @@ function bindEvents() {
     const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
     if (!Number.isFinite(val) || val < 1) return null;
     if (unit === 'min') {
-      if (val > 1440) return null;
+      if (val > 60) return null;
       return Math.round(val * 60);
     }
     if (val > 3600) return null;
@@ -2328,15 +2519,17 @@ function bindEvents() {
   };
 
   const applyTrackerIntervalSec = async (nextSec) => {
-    const clean = Math.max(1, Math.min(86400, Math.round(Number(nextSec) || 5)));
+    const clean = Math.max(1, Math.min(3600, Math.round(Number(nextSec) || 5)));
     state.trackerSettings.trackIntervalSec = clean;
     saveTrackerSettings();
     renderTrackerIntervalUI(false);
     restartSilentBrowserGps();
     restartTrackerPollTimer();
+    syncNativeAndroidBridge();
+    refreshSettings3dTelemetry(true);
     await saveTrackerSettingsToServer();
     const label = clean >= 60 && clean % 60 === 0 ? `${clean / 60}m` : `${clean}s`;
-    showToast(`Tracking time frame set to ${label}`, { force: true });
+    showToast(`Tracking time frame set to ${label} exact`, { force: true });
   };
 
   const openTrackerSettingsModal = () => {
@@ -2354,16 +2547,69 @@ function bindEvents() {
     }
     syncSettingsThemeButtonLabel();
     el('trackerSettingsModal')?.classList.remove('hidden');
+    refreshSettings3dTelemetry(false);
+    stopSettingsTelemetryLoop();
+    settingsTelemetryTimer = setInterval(() => refreshSettings3dTelemetry(false), 250);
   };
 
   const closeTrackerSettingsModal = () => {
+    stopSettingsTelemetryLoop();
     el('trackerSettingsModal')?.classList.add('hidden');
   };
+
+  // Interactive 3D Card Tilt & Stepper Actions inside Tracker Settings
+  const card3d = el('settings3dCard');
+  if (card3d) {
+    card3d.addEventListener('pointermove', (e) => {
+      const rect = card3d.getBoundingClientRect();
+      const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+      const rotY = (px - 0.5) * 14;
+      const rotX = (0.5 - py) * 12;
+      card3d.style.transform = `rotateX(${rotX.toFixed(1)}deg) rotateY(${rotY.toFixed(1)}deg)`;
+      card3d.style.setProperty('--glare-x', `${(px * 100).toFixed(0)}%`);
+      card3d.style.setProperty('--glare-y', `${(py * 100).toFixed(0)}%`);
+    });
+    card3d.addEventListener('pointerleave', () => {
+      card3d.style.transform = '';
+    });
+  }
+  const triggerSettings3dPulse = async () => {
+    refreshSettings3dTelemetry(true);
+    const pos = await captureImmediateGpsFix({ centerMap: false, forceAdopt: true });
+    if (pos) {
+      showToast(`Instant GPS fix captured (±${pos.accuracy !== null ? Math.round(pos.accuracy) : '?'}m)`, { force: true });
+    }
+  };
+  el('btnSettings3dOrb')?.addEventListener('click', triggerSettings3dPulse);
+  el('btnSettings3dPulse')?.addEventListener('click', triggerSettings3dPulse);
+  const STEP_CADENCES = [1, 3, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
+  el('btnSettings3dSlower')?.addEventListener('click', () => {
+    const cur = state.trackerSettings?.trackIntervalSec || 5;
+    const prev = [...STEP_CADENCES].reverse().find((v) => v < cur) ?? 1;
+    applyTrackerIntervalSec(prev);
+  });
+  el('btnSettings3dFaster')?.addEventListener('click', () => {
+    const cur = state.trackerSettings?.trackIntervalSec || 5;
+    const next = STEP_CADENCES.find((v) => v > cur) ?? 3600;
+    applyTrackerIntervalSec(next);
+  });
 
   el('btnTrackerSettings')?.addEventListener('click', openTrackerSettingsModal);
   el('btnCloseTrackerSettings')?.addEventListener('click', closeTrackerSettingsModal);
   el('btnSaveTrackerSettings')?.addEventListener('click', async () => {
     if (!el('settingsCustomIntervalWrap')?.classList.contains('hidden')) {
+      const inp = el('settingsCustomIntervalInput');
+      const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
+      const maxVal = unit === 'min' ? 60 : 3600;
+      if (inp && Number(inp.value) > maxVal) {
+        showToast(
+          unit === 'min' ? 'Max tracking time frame is 60 minutes (3600s).' : 'Max tracking time frame is 3600 seconds (60m).',
+          { force: true }
+        );
+        inp.value = String(maxVal);
+        return;
+      }
       const customSec = getCustomIntervalSecondsFromUI();
       if (customSec && customSec !== state.trackerSettings.trackIntervalSec) {
         await applyTrackerIntervalSec(customSec);
@@ -2387,21 +2633,47 @@ function bindEvents() {
         el('settingsCustomIntervalInput')?.focus();
         return;
       }
+      state.lastCustomIntervalUnit = '';
       const sec = Number(btn.getAttribute('data-interval-sec'));
       if (Number.isFinite(sec) && sec >= 1) applyTrackerIntervalSec(sec);
     });
   });
   el('settingsCustomIntervalUnit')?.addEventListener('change', (e) => {
     const unit = e.target.value;
+    state.lastCustomIntervalUnit = unit;
     const inp = el('settingsCustomIntervalInput');
-    if (inp) inp.max = unit === 'min' ? '1440' : '3600';
+    if (inp) {
+      inp.max = unit === 'min' ? '60' : '3600';
+      inp.placeholder = unit === 'min' ? '1–60' : '1–3600';
+      const num = Number(inp.value);
+      if (Number.isFinite(num) && num >= 1) {
+        if (unit === 'min' && num > 60) {
+          inp.value = String(Math.min(60, Math.max(1, Math.round(num / 60))));
+        } else if (unit === 'sec' && num <= 60) {
+          inp.value = String(Math.min(3600, Math.round(num * 60)));
+        }
+      }
+    }
+  });
+  el('settingsCustomIntervalInput')?.addEventListener('input', () => {
+    const inp = el('settingsCustomIntervalInput');
+    const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
+    const maxVal = unit === 'min' ? 60 : 3600;
+    if (inp && Number(inp.value) > maxVal) {
+      inp.value = String(maxVal);
+      showToast(
+        unit === 'min' ? 'Maximum time frame is 60 minutes (3600 seconds).' : 'Maximum time frame is 3600 seconds (60 minutes).',
+        { force: true }
+      );
+    }
   });
   el('btnApplyCustomInterval')?.addEventListener('click', () => {
+    const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
+    state.lastCustomIntervalUnit = unit;
     const customSec = getCustomIntervalSecondsFromUI();
     if (!customSec) {
-      const unit = el('settingsCustomIntervalUnit')?.value || 'sec';
       showToast(
-        unit === 'min' ? 'Enter between 1 and 1440 minutes.' : 'Enter between 1 and 3600 seconds.',
+        unit === 'min' ? 'Enter between 1 and 60 minutes (max 60m).' : 'Enter between 1 and 3600 seconds (max 60m).',
         { force: true }
       );
       return;
@@ -2732,9 +3004,11 @@ function stopSilentBrowserGps() {
     navigator.geolocation.clearWatch(state.watchId);
   }
   if (state.gpsPollTimer) {
+    clearTimeout(state.gpsPollTimer);
     clearInterval(state.gpsPollTimer);
     state.gpsPollTimer = null;
   }
+  state.nextTickTargetAt = 0;
   state.watchId = null;
   state.browserGpsActive = false;
 }
@@ -2844,6 +3118,7 @@ async function syncTrackingStateFromServer() {
     await tryAutoStartBrowserGps();
   }
   applyTrackingStatusUI();
+  syncNativeAndroidBridge();
 }
 
 async function toggleTrackingActive() {
@@ -2864,6 +3139,7 @@ async function toggleTrackingActive() {
     stopSilentBrowserGps();
   }
   applyTrackingStatusUI();
+  syncNativeAndroidBridge();
 
   try {
     await fetch('/api/tracking', {
@@ -3024,6 +3300,7 @@ function saveActiveTabProfile(user) {
   } catch {
     // Ignore storage errors
   }
+  syncNativeAndroidBridge();
 }
 
 function handleDeletedUserRedirect() {
@@ -3051,6 +3328,7 @@ function handleDeletedUserRedirect() {
   } catch {
     localStorage.removeItem(PROFILE_STORAGE_KEY);
   }
+  syncNativeAndroidBridge();
   window.location.replace('/');
 }
 
@@ -3065,6 +3343,7 @@ async function logoutUserSession() {
   state.profile = null;
   state.points = [];
   state.pins = [];
+  syncNativeAndroidBridge();
   try {
     sessionStorage.removeItem(PROFILE_STORAGE_KEY);
     localStorage.removeItem(PROFILE_STORAGE_KEY);
@@ -3333,6 +3612,21 @@ function setProfileEditingMode(editable) {
 function openProfileModal() {
   state.creatingNewProfile = false;
   setProfileModalTab('create');
+  const isLoggedIn = Boolean(state.profile?.id);
+  el('profileModalTabs')?.classList.toggle('hidden', isLoggedIn);
+  el('newProfileHeroBanner')?.classList.add('hidden');
+  el('btnCancelNewProfile')?.classList.add('hidden');
+  if (el('profileModalTitle')) {
+    el('profileModalTitle').textContent = isLoggedIn ? 'Your Account Profile' : 'Get Started with GeoTimeline';
+  }
+  if (el('profileModalSubtitle')) {
+    el('profileModalSubtitle').textContent = isLoggedIn
+      ? 'View or update your profile details and badge color.'
+      : 'Create a profile or sign in using your existing Unique ID.';
+  }
+  if (el('btnSaveProfileModal')) {
+    el('btnSaveProfileModal').textContent = isLoggedIn ? 'Save Profile' : 'Create & Launch →';
+  }
   el('profileNameInput').value = state.profile?.name || '';
   el('profileContactInput').value = state.profile?.contact || '';
   if (el('profileRestoreIdInput')) el('profileRestoreIdInput').value = '';
@@ -3344,7 +3638,7 @@ function openProfileModal() {
   updateProfileBadgePreview();
   const idBadge = el('profileIdBadge');
   if (idBadge) {
-    if (state.profile?.id) {
+    if (isLoggedIn) {
       renderStackedIdsBox(idBadge, state.profile);
       idBadge.classList.remove('hidden');
     } else {
@@ -3354,13 +3648,13 @@ function openProfileModal() {
   }
   const newBtn = el('btnSwitchNewProfile');
   if (newBtn) {
-    newBtn.classList.toggle('hidden', !state.profile?.id);
+    newBtn.classList.toggle('hidden', !isLoggedIn);
   }
   const topCloseBtn = el('btnTopCloseProfileModal');
   if (topCloseBtn) {
-    topCloseBtn.classList.toggle('hidden', !state.profile?.id);
+    topCloseBtn.classList.toggle('hidden', !isLoggedIn);
   }
-  const startEditable = !state.profile?.id;
+  const startEditable = !isLoggedIn;
   setProfileEditingMode(startEditable);
   el('profileModal').classList.remove('hidden');
   if (startEditable) {

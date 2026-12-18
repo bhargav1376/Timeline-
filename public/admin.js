@@ -1,5 +1,5 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=46';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=47';
 
 function formatShortName(name, maxVisible = 7) {
   const clean = String(name || '').trim();
@@ -1486,7 +1486,7 @@ function bindEvents() {
     const unit = el('adminManageCustomUnit')?.value || 'sec';
     if (!Number.isFinite(val) || val < 1) return null;
     if (unit === 'min') {
-      if (val > 1440) return null;
+      if (val > 60) return null;
       return Math.round(val * 60);
     }
     if (val > 3600) return null;
@@ -1494,7 +1494,7 @@ function bindEvents() {
   };
 
   const renderAdminManageIntervalUI = (forceCustom = false) => {
-    const sec = Math.max(1, Math.min(86400, Math.round(Number(state.managedUserIntervalSec || 5))));
+    const sec = Math.max(1, Math.min(3600, Math.round(Number(state.managedUserIntervalSec || 5))));
     const presets = [1, 5, 10, 30];
     const isPreset = presets.includes(sec);
     el('adminManageIntervalPills')?.querySelectorAll('.interval-pill').forEach((btn) => {
@@ -1505,10 +1505,16 @@ function bindEvents() {
     el('adminManageCustomIntervalWrap')?.classList.toggle('hidden', !(forceCustom || !isPreset));
     const unitSel = el('adminManageCustomUnit');
     const valInput = el('adminManageCustomSec');
-    const useMinutes = sec >= 60 && sec % 60 === 0;
+    const useMinutes =
+      state.lastAdminCustomUnit === 'min'
+        ? sec >= 60 && sec % 60 === 0
+        : state.lastAdminCustomUnit === 'sec'
+          ? false
+          : sec >= 60 && sec % 60 === 0;
     if (unitSel) unitSel.value = useMinutes ? 'min' : 'sec';
     if (valInput) {
-      valInput.max = useMinutes ? '1440' : '3600';
+      valInput.max = useMinutes ? '60' : '3600';
+      valInput.placeholder = useMinutes ? '1–60' : '1–3600';
       valInput.value = String(useMinutes ? sec / 60 : sec);
     }
     if (el('adminManageIntervalCaption')) {
@@ -1523,8 +1529,9 @@ function bindEvents() {
     state.managedUserRunning = u.trackingActive !== false;
     state.managedUserIntervalSec =
       Number.isFinite(Number(u.trackIntervalSec)) && Number(u.trackIntervalSec) >= 1
-        ? Math.round(Number(u.trackIntervalSec))
+        ? Math.min(3600, Math.round(Number(u.trackIntervalSec)))
         : 5;
+    state.lastAdminCustomUnit = '';
 
     const initial = (u.name || 'U').trim()[0].toUpperCase();
     const dot = el('adminManageAvatarDot');
@@ -1707,8 +1714,21 @@ function bindEvents() {
     });
   });
   el('adminManageCustomUnit')?.addEventListener('change', (e) => {
+    const unit = e.target.value;
+    state.lastAdminCustomUnit = unit;
     const inp = el('adminManageCustomSec');
-    if (inp) inp.max = e.target.value === 'min' ? '1440' : '3600';
+    if (inp) {
+      inp.max = unit === 'min' ? '60' : '3600';
+      inp.placeholder = unit === 'min' ? '1–60' : '1–3600';
+      const num = Number(inp.value);
+      if (Number.isFinite(num) && num >= 1) {
+        if (unit === 'min' && num > 60) {
+          inp.value = String(Math.min(60, Math.max(1, Math.round(num / 60))));
+        } else if (unit === 'sec' && num <= 60) {
+          inp.value = String(Math.min(3600, Math.round(num * 60)));
+        }
+      }
+    }
     const sec = getAdminCustomSecondsFromUI();
     if (sec) {
       state.managedUserIntervalSec = sec;
@@ -1716,6 +1736,13 @@ function bindEvents() {
     }
   });
   el('adminManageCustomSec')?.addEventListener('input', () => {
+    const inp = el('adminManageCustomSec');
+    const unit = el('adminManageCustomUnit')?.value || 'sec';
+    const maxVal = unit === 'min' ? 60 : 3600;
+    if (inp && Number(inp.value) > maxVal) {
+      inp.value = String(maxVal);
+      showAdminToast(unit === 'min' ? 'Max tracking time frame is 60 minutes (3600 seconds).' : 'Max tracking time frame is 3600 seconds (60 minutes).');
+    }
     const sec = getAdminCustomSecondsFromUI();
     if (sec) {
       state.managedUserIntervalSec = sec;
@@ -1725,10 +1752,11 @@ function bindEvents() {
     }
   });
   el('btnAdminApplyCustomInterval')?.addEventListener('click', async () => {
+    const unit = el('adminManageCustomUnit')?.value || 'sec';
+    state.lastAdminCustomUnit = unit;
     const sec = getAdminCustomSecondsFromUI();
     if (!sec) {
-      const unit = el('adminManageCustomUnit')?.value || 'sec';
-      showAdminToast(unit === 'min' ? 'Enter between 1 and 1440 minutes.' : 'Enter between 1 and 3600 seconds.');
+      showAdminToast(unit === 'min' ? 'Enter between 1 and 60 minutes (max 60m).' : 'Enter between 1 and 3600 seconds (max 60m).');
       return;
     }
     state.managedUserIntervalSec = sec;
