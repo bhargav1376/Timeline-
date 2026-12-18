@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=50';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=51';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -3983,12 +3983,19 @@ function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function cleanSplashLabel(text) {
+  return String(text || '')
+    .replace(/^ward\s*\d+\s+/i, '')
+    .trim()
+    .slice(0, 16);
+}
+
 function resolveCityStopsList(lat, lng, address) {
   const addrStr = String(address || '').trim();
   if (addrStr) {
     for (const region of REGIONAL_SPLASH_CITIES) {
       if (region.match.test(addrStr)) {
-        const firstPart = addrStr.split(',')[0].trim().slice(0, 18);
+        const firstPart = cleanSplashLabel(addrStr.split(',')[0]);
         if (firstPart && !region.stops.some((s) => s.toLowerCase().includes(firstPart.toLowerCase()))) {
           return [firstPart, ...region.stops.slice(0, 5)];
         }
@@ -4006,13 +4013,12 @@ function resolveCityStopsList(lat, lng, address) {
   if (addrStr) {
     const parts = addrStr
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => cleanSplashLabel(s))
       .filter((s) => s && !/^\d+$/.test(s));
     if (parts.length > 0) {
       const unique = [];
       for (const p of parts) {
-        const shortName = p.slice(0, 16);
-        if (!unique.includes(shortName)) unique.push(shortName);
+        if (!unique.includes(p)) unique.push(p);
       }
       while (unique.length < 6) {
         unique.push(DEFAULT_HYD_STOPS[unique.length] || 'Live Route');
@@ -4085,7 +4091,7 @@ function startSplashRouteShowcaseLoop() {
   };
   cycleCenterStops();
   if (splashRouteLoopTimer) clearInterval(splashRouteLoopTimer);
-  splashRouteLoopTimer = setInterval(cycleCenterStops, 2400);
+  splashRouteLoopTimer = setInterval(cycleCenterStops, 2800);
 }
 
 function dismissLaunchSplash() {
@@ -4202,7 +4208,7 @@ function dismissLaunchSplash() {
 
   updateLaunchSplash('Location & timeline ready!', 100);
   const elapsed = Date.now() - splashStartedAt;
-  const remainingIntroMs = Math.max(0, 2200 - elapsed);
+  const remainingIntroMs = Math.max(0, 2750 - elapsed);
   setTimeout(() => {
     clearTimeout(skipRevealTimer);
     clearTimeout(safetyDismissTimer);

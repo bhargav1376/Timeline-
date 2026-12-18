@@ -16,22 +16,61 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=50" />
+  <link rel="stylesheet" href="/styles.css?v=51" />
 </head>
 <body>
-  <!-- Animated 3D Logo & Live City-Aware Dashed Route Launch Splash -->
+  <!-- Animated 3D Logo & Live City-Aware S-Curve Launch Splash -->
   <div class="launch-splash" id="appLaunchSplash" role="status" aria-live="polite" aria-label="Loading GeoTimeline">
     <div class="launch-aurora a1" aria-hidden="true"></div>
     <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
 
-    <!-- Ambient Borderless Dashed Route Trails & Text Stops (Top & Bottom Bands, Zero Overlap) -->
+    <!-- Full-Screen S-Curve Dashed Route Passing Behind Center Foreground -->
     <div class="launch-ambient-spots" aria-hidden="true">
-      <svg class="ambient-dash-svg top-arc" viewBox="0 0 400 100" preserveAspectRatio="none">
-        <path class="ambient-dash-path" d="M 28 32 Q 120 82, 200 58 T 372 32" />
-      </svg>
-      <svg class="ambient-dash-svg bot-arc" viewBox="0 0 400 100" preserveAspectRatio="none">
-        <path class="ambient-dash-path" d="M 28 38 Q 120 88, 200 68 T 372 38" />
+      <svg class="ambient-scurve-svg" viewBox="0 0 400 800" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="sCurveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#34d399" stop-opacity="0.72" />
+            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.72" />
+          </linearGradient>
+          <!-- Center cutout mask so the S-curve hides smoothly when passing behind center logo & main route -->
+          <radialGradient id="sCurveCenterHole" cx="50%" cy="48%" r="32%" fx="50%" fy="48%">
+            <stop offset="0%" stop-color="#000000" />
+            <stop offset="68%" stop-color="#000000" />
+            <stop offset="100%" stop-color="#ffffff" />
+          </radialGradient>
+          <mask id="sCurveCompositeMask">
+            <rect x="0" y="0" width="400" height="800" fill="url(#sCurveCenterHole)" />
+            <rect x="0" y="0" width="400" height="235" fill="#ffffff" />
+            <rect x="0" y="595" width="400" height="205" fill="#ffffff" />
+          </mask>
+          <mask id="sCurveGrowMask">
+            <path
+              class="scurve-mask-draw"
+              pathLength="100"
+              d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
+              fill="none"
+              stroke="#ffffff"
+              stroke-width="24"
+              stroke-linecap="round"
+              stroke-dasharray="100"
+              stroke-dashoffset="100"
+            />
+          </mask>
+        </defs>
+
+        <g mask="url(#sCurveCompositeMask)">
+          <path
+            class="scurve-guide"
+            d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
+          />
+          <path
+            class="scurve-active-dash"
+            mask="url(#sCurveGrowMask)"
+            d="M 68 66 C 122 102, 152 126, 192 148 C 242 175, 288 202, 328 226 C 394 268, 396 346, 314 388 C 228 432, 118 468, 56 544 C 24 584, 34 612, 64 622 C 118 656, 154 686, 198 704 C 254 714, 294 684, 332 650"
+          />
+        </g>
       </svg>
 
       <div class="ambient-spot sp-1 is-featured">
@@ -72,18 +111,30 @@
         </div>
       </div>
 
-      <!-- Borderless Animated 3-Pin Dashed Route -->
+      <!-- Borderless Sequential 3-Pin Dashed Route (Pin 1 -> Line -> Pin 2 -> Line -> Pin 3) -->
       <div class="launch-route-showcase" aria-hidden="true">
-        <svg class="launch-route-svg" viewBox="0 0 320 56" fill="none">
-          <path class="launch-route-bg" d="M 42 32 Q 102 10, 160 28 T 278 20" stroke="rgba(186,230,253,0.28)" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="6 7" />
-          <path class="launch-route-anim" d="M 42 32 Q 102 10, 160 28 T 278 20" stroke="url(#splashRouteGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 7" />
+        <svg class="launch-route-svg" viewBox="0 0 320 56" preserveAspectRatio="none" fill="none">
           <defs>
             <linearGradient id="splashRouteGrad" x1="20" y1="0" x2="300" y2="0" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="#34d399" />
               <stop offset="50%" stop-color="#38bdf8" />
               <stop offset="100%" stop-color="#fbbf24" />
             </linearGradient>
+            <mask id="centerRouteGrowMask">
+              <path
+                class="center-mask-draw"
+                pathLength="100"
+                d="M 44 36 Q 102 12, 160 28 T 276 20"
+                stroke="#ffffff"
+                stroke-width="14"
+                stroke-linecap="round"
+                stroke-dasharray="100"
+                stroke-dashoffset="100"
+              />
+            </mask>
           </defs>
+          <path class="launch-route-bg" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="rgba(186,230,253,0.2)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-anim" mask="url(#centerRouteGrowMask)" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="url(#splashRouteGrad)" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 7" />
         </svg>
 
         <div class="splash-pin-node p1">
@@ -751,6 +802,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=50"></script>
+  <script type="module" src="/app.js?v=51"></script>
 </body>
 </html>
