@@ -16,7 +16,7 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=55" />
+  <link rel="stylesheet" href="/styles.css?v=59" />
 </head>
 <body>
   <!-- Animated 3D Logo & Live City-Aware Single Green->Blue->Yellow S-Curve Launch Splash -->
@@ -31,9 +31,9 @@
         <defs>
           <linearGradient id="sCurveGrad" x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stop-color="#34d399" stop-opacity="0.96" />
-            <stop offset="32%" stop-color="#38bdf8" stop-opacity="0.96" />
-            <stop offset="56%" stop-color="#38bdf8" stop-opacity="0.96" />
-            <stop offset="72%" stop-color="#fbbf24" stop-opacity="0.96" />
+            <stop offset="28%" stop-color="#38bdf8" stop-opacity="0.96" />
+            <stop offset="52%" stop-color="#38bdf8" stop-opacity="0.96" />
+            <stop offset="62%" stop-color="#fbbf24" stop-opacity="0.96" />
             <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.96" />
           </linearGradient>
           <clipPath id="sCurveRevealClip">
@@ -43,12 +43,12 @@
 
         <path
           class="scurve-guide"
-          d="M 64 68 C 118 90, 162 104, 206 114 C 258 126, 294 166, 324 206 C 392 282, 370 356, 200 406 C 105 434, 62 510, 58 614 C 98 678, 146 710, 198 712 C 252 714, 294 684, 332 650"
+          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636"
         />
         <path
           class="scurve-active-dash"
           clip-path="url(#sCurveRevealClip)"
-          d="M 64 68 C 118 90, 162 104, 206 114 C 258 126, 294 166, 324 206 C 392 282, 370 356, 200 406 C 105 434, 62 510, 58 614 C 98 678, 146 710, 198 712 C 252 714, 294 684, 332 650"
+          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636"
         />
       </svg>
 
@@ -145,7 +145,7 @@
           <div class="launch-progress-fill" id="splashProgressFill"></div>
         </div>
 
-        <button type="button" class="launch-skip-btn hidden" id="btnSkipLaunchSplash">Open Map →</button>
+        <button type="button" class="launch-skip-btn" id="btnSkipLaunchSplash">Open Map →</button>
       </div>
     </div>
   </div>
@@ -779,6 +779,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=55"></script>
+  <script type="module" src="/app.js?v=59"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=55';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=59';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -3883,6 +3883,7 @@ function updateLaunchSplash(statusText, pct = 50) {
 }
 
 const SPLASH_CITY_STORAGE_KEY = 'geotimeline_last_city_splash';
+const SPLASH_NEARBY_CACHE_KEY = 'geotimeline_splash_nearby_cache_v1';
 
 const REGIONAL_SPLASH_CITIES = [
   {
@@ -3935,6 +3936,62 @@ const REGIONAL_SPLASH_CITIES = [
     stops: ['Vizag', 'RK Beach', 'MVP Colony', 'Madhurawada', 'Gajuwaka', 'Rushikonda', 'Bheemili'],
   },
   {
+    match: /\b(warangal|hanamkonda|kazipet)\b/i,
+    lat: 17.9689,
+    lng: 79.5941,
+    radiusKm: 35,
+    stops: ['Warangal', 'Hanamkonda', 'Kazipet', 'Subedari', 'Nakkalagutta', 'Hunter Rd', 'Mamnoor'],
+  },
+  {
+    match: /\bkarimnagar\b/i,
+    lat: 18.4386,
+    lng: 79.1288,
+    radiusKm: 30,
+    stops: ['Karimnagar', 'Mukarampura', 'Mankammathota', 'Saptagiri Col', 'Algunoor', 'Kothapalli', 'Vavilalapalli'],
+  },
+  {
+    match: /\brajahmundry|rajamahendravaram\b/i,
+    lat: 17.0005,
+    lng: 81.804,
+    radiusKm: 30,
+    stops: ['Rajahmundry', 'Danavaipeta', 'Tilak Rd', 'Kambala Cheruvu', 'Morampudi', 'Diwancheruvu', 'Dowleswaram'],
+  },
+  {
+    match: /\bkakinada\b/i,
+    lat: 16.9891,
+    lng: 82.2475,
+    radiusKm: 30,
+    stops: ['Kakinada', 'Sarpavaram', 'Bhanugudi', 'Suryarao Peta', 'Jagannaickpur', 'Vakalapudi', 'Samalkot'],
+  },
+  {
+    match: /\bkurnool\b/i,
+    lat: 15.8281,
+    lng: 78.0373,
+    radiusKm: 30,
+    stops: ['Kurnool', 'C Camp', 'Budhwarpet', 'Kallur', 'Nandyal Rd', 'Orvakal', 'Joharapuram'],
+  },
+  {
+    match: /\bnizamabad\b/i,
+    lat: 18.6725,
+    lng: 78.0941,
+    radiusKm: 28,
+    stops: ['Nizamabad', 'Vinayak Nagar', 'Subhash Nagar', 'Khaleelwadi', 'Dichpally', 'Armoor Rd', 'Bodhan Rd'],
+  },
+  {
+    match: /\bkadapa\b/i,
+    lat: 14.4673,
+    lng: 78.8242,
+    radiusKm: 30,
+    stops: ['Kadapa', 'Nagarajupeta', 'RIMS Colony', 'Chinnachowk', 'Mariyapuram', 'Proddatur Rd', 'Kamalapuram'],
+  },
+  {
+    match: /\banantapur\b/i,
+    lat: 14.6819,
+    lng: 77.6006,
+    radiusKm: 30,
+    stops: ['Anantapur', 'Saptagiri Cir', 'Kamalanagar', 'Clock Tower', 'Tapovanam', 'Raptadu', 'Gooty Rd'],
+  },
+  {
     match: /\b(bengaluru|bangalore)\b/i,
     lat: 12.9716,
     lng: 77.5946,
@@ -3956,6 +4013,13 @@ const REGIONAL_SPLASH_CITIES = [
     stops: ['Mumbai', 'Bandra', 'Andheri', 'Powai', 'Lower Parel', 'Colaba', 'Worli'],
   },
   {
+    match: /\bpune\b/i,
+    lat: 18.5204,
+    lng: 73.8567,
+    radiusKm: 38,
+    stops: ['Pune', 'Koregaon Park', 'Hinjewadi', 'Kothrud', 'Viman Nagar', 'Baner', 'Shivajinagar'],
+  },
+  {
     match: /\b(new delhi|delhi|noida|gurgaon|gurugram)\b/i,
     lat: 28.6139,
     lng: 77.209,
@@ -3963,15 +4027,134 @@ const REGIONAL_SPLASH_CITIES = [
     stops: ['New Delhi', 'Connaught Pl', 'Hauz Khas', 'CyberHub', 'Dwarka', 'Saket', 'Vasant Kunj'],
   },
   {
+    match: /\b(kolkata|calcutta)\b/i,
+    lat: 22.5726,
+    lng: 88.3639,
+    radiusKm: 40,
+    stops: ['Kolkata', 'Park Street', 'Salt Lake', 'New Town', 'Ballygunge', 'Howrah', 'Alipore'],
+  },
+  {
+    match: /\bahmedabad\b/i,
+    lat: 23.0225,
+    lng: 72.5714,
+    radiusKm: 36,
+    stops: ['Ahmedabad', 'SG Highway', 'Navrangpura', 'Satellite', 'Bodakdev', 'Maninagar', 'Prahlad Nagar'],
+  },
+  {
+    match: /\bjaipur\b/i,
+    lat: 26.9124,
+    lng: 75.7873,
+    radiusKm: 36,
+    stops: ['Jaipur', 'Malviya Nagar', 'Vaishali Nagar', 'C-Scheme', 'MI Road', 'Mansarovar', 'Amer Rd'],
+  },
+  {
+    match: /\blucknow\b/i,
+    lat: 26.8467,
+    lng: 80.9462,
+    radiusKm: 36,
+    stops: ['Lucknow', 'Gomti Nagar', 'Hazratganj', 'Indira Nagar', 'Aliganj', 'Alambagh', 'Aminabad'],
+  },
+  {
+    match: /\b(kochi|cochin|ernakulam)\b/i,
+    lat: 9.9312,
+    lng: 76.2673,
+    radiusKm: 36,
+    stops: ['Kochi', 'Fort Kochi', 'Edappally', 'Kakkanad', 'Marine Drive', 'Vyttila', 'Aluva'],
+  },
+  {
+    match: /\bcoimbatore\b/i,
+    lat: 11.0168,
+    lng: 76.9558,
+    radiusKm: 34,
+    stops: ['Coimbatore', 'RS Puram', 'Gandhipuram', 'Peelamedu', 'Race Course', 'Saravanampatti', 'Ukkadam'],
+  },
+  {
+    match: /\bsurat\b/i,
+    lat: 21.1702,
+    lng: 72.8311,
+    radiusKm: 32,
+    stops: ['Surat', 'Vesu', 'Adajan', 'Piplod', 'City Light', 'Athwa', 'Varachha'],
+  },
+  {
+    match: /\bnagpur\b/i,
+    lat: 21.1458,
+    lng: 79.0882,
+    radiusKm: 32,
+    stops: ['Nagpur', 'Dharampeth', 'Sitabuldi', 'Civil Lines', 'Sadar', 'Wardha Rd', 'Hingna'],
+  },
+  {
+    match: /\bbhopal\b/i,
+    lat: 23.2599,
+    lng: 77.4126,
+    radiusKm: 32,
+    stops: ['Bhopal', 'MP Nagar', 'Arera Colony', 'Kolar Rd', 'New Market', 'Bairagarh', 'Habibganj'],
+  },
+  {
+    match: /\bindore\b/i,
+    lat: 22.7196,
+    lng: 75.8577,
+    radiusKm: 32,
+    stops: ['Indore', 'Vijay Nagar', 'Palasia', 'Rajwada', 'Bhawarkua', 'Rau', 'Scheme 78'],
+  },
+  {
+    match: /\bchandigarh\b/i,
+    lat: 30.7333,
+    lng: 76.7794,
+    radiusKm: 30,
+    stops: ['Chandigarh', 'Sector 17', 'Sector 22', 'Elante', 'Sukhna Lake', 'Mohali', 'Panchkula'],
+  },
+  {
+    match: /\blondon\b/i,
+    lat: 51.5074,
+    lng: -0.1278,
+    radiusKm: 45,
+    stops: ['London', 'Westminster', 'Soho', 'Camden', 'Canary Wharf', 'Shoreditch', 'Greenwich'],
+  },
+  {
+    match: /\b(new york|nyc|manhattan|brooklyn)\b/i,
+    lat: 40.7128,
+    lng: -74.006,
+    radiusKm: 45,
+    stops: ['New York', 'Midtown', 'SoHo', 'Brooklyn', 'Upper East', 'Chelsea', 'Queens'],
+  },
+  {
+    match: /\bdubai\b/i,
+    lat: 25.2048,
+    lng: 55.2708,
+    radiusKm: 42,
+    stops: ['Dubai', 'Downtown', 'Dubai Marina', 'Business Bay', 'Jumeirah', 'Deira', 'DIFC'],
+  },
+  {
+    match: /\bsingapore\b/i,
+    lat: 1.3521,
+    lng: 103.8198,
+    radiusKm: 35,
+    stops: ['Singapore', 'Marina Bay', 'Orchard', 'Bugis', 'Sentosa', 'Jurong East', 'Changi'],
+  },
+  {
+    match: /\btokyo\b/i,
+    lat: 35.6762,
+    lng: 139.6503,
+    radiusKm: 45,
+    stops: ['Tokyo', 'Shibuya', 'Shinjuku', 'Ginza', 'Roppongi', 'Akihabara', 'Asakusa'],
+  },
+  {
+    match: /\bsydney\b/i,
+    lat: -33.8688,
+    lng: 151.2093,
+    radiusKm: 42,
+    stops: ['Sydney', 'CBD', 'Bondi', 'Surry Hills', 'Parramatta', 'Manly', 'Newtown'],
+  },
+  {
     match: /\b(hyderabad|bachupally|kphp|kukatpally|miyapur|gachibowli|nanakramguda|hitec|madhapur|kondapur)\b/i,
     lat: 17.45,
     lng: 78.38,
     radiusKm: 50,
-    stops: ['Bachupally', 'KPHP', 'Miyapur', 'HITEC City', 'Gachibowli', 'Nanakramguda', 'Madhapur'],
+    stops: ['Bachupally', 'Miyapur', 'KPHP', 'Madhapur', 'HITEC City', 'Kondapur', 'Gachibowli'],
   },
 ];
 
-const DEFAULT_HYD_STOPS = ['Bachupally', 'KPHP', 'Miyapur', 'HITEC City', 'Gachibowli', 'Nanakramguda', 'Madhapur'];
+const DEFAULT_HYD_STOPS = ['Bachupally', 'Miyapur', 'KPHP', 'Madhapur', 'HITEC City', 'Kondapur', 'Gachibowli'];
 
 function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
   const rad = Math.PI / 180;
@@ -3986,29 +4169,290 @@ function getSplashDistanceKm(lat1, lng1, lat2, lng2) {
 function cleanSplashLabel(text) {
   return String(text || '')
     .replace(/^ward\s*\d+\s+/i, '')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 16);
 }
 
+function getNearbyCityBucketKey(lat, lng) {
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return '';
+  return `${Number(lat).toFixed(2)},${Number(lng).toFixed(2)}`;
+}
+
+function getCachedNearbyStops(lat, lng) {
+  const bucket = getNearbyCityBucketKey(lat, lng);
+  if (!bucket) return null;
+  try {
+    const map = JSON.parse(localStorage.getItem(SPLASH_NEARBY_CACHE_KEY) || '{}');
+    const entry = map[bucket];
+    if (Array.isArray(entry?.stops) && entry.stops.length >= 4) {
+      return entry.stops;
+    }
+  } catch {
+    // Ignore storage read failure
+  }
+  return null;
+}
+
+function saveCachedNearbyStops(lat, lng, stops) {
+  const bucket = getNearbyCityBucketKey(lat, lng);
+  if (!bucket || !Array.isArray(stops) || stops.length < 4) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(SPLASH_NEARBY_CACHE_KEY) || '{}');
+    map[bucket] = { stops: stops.slice(0, 7), updatedAt: Date.now() };
+    const keys = Object.keys(map);
+    if (keys.length > 24) {
+      keys.sort((a, b) => (map[a]?.updatedAt || 0) - (map[b]?.updatedAt || 0));
+      for (const oldKey of keys.slice(0, keys.length - 24)) {
+        delete map[oldKey];
+      }
+    }
+    localStorage.setItem(SPLASH_NEARBY_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function orderCandidatesAsPath(rawCandidates, anchorLat, anchorLng, anchorName = '') {
+  const unique = [];
+  const seen = new Set();
+  for (const item of rawCandidates || []) {
+    const name = cleanSplashLabel(item?.name);
+    if (!name || /^\d+$/.test(name)) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    if (!Number.isFinite(Number(item?.lat)) || !Number.isFinite(Number(item?.lng))) continue;
+    seen.add(key);
+    unique.push({ name, lat: Number(item.lat), lng: Number(item.lng) });
+  }
+
+  const cleanAnchor = cleanSplashLabel(anchorName);
+  if (cleanAnchor && Number.isFinite(Number(anchorLat)) && Number.isFinite(Number(anchorLng))) {
+    if (!seen.has(cleanAnchor.toLowerCase())) {
+      unique.unshift({ name: cleanAnchor, lat: Number(anchorLat), lng: Number(anchorLng) });
+    }
+  }
+
+  if (unique.length <= 2) return unique.map((u) => u.name);
+
+  // Focus on closest ~12 nearby areas so corridor stays tight within the user's region
+  let pool = unique;
+  if (Number.isFinite(Number(anchorLat)) && Number.isFinite(Number(anchorLng)) && unique.length > 10) {
+    pool = [...unique]
+      .sort((a, b) => getSplashDistanceKm(anchorLat, anchorLng, a.lat, a.lng) - getSplashDistanceKm(anchorLat, anchorLng, b.lat, b.lng))
+      .slice(0, 12);
+  }
+
+  // Pick main corridor axis (furthest pair A <-> B), starting from North-West-most end
+  let bestA = 0;
+  let bestB = 1;
+  let maxDist = -1;
+  for (let i = 0; i < pool.length; i++) {
+    for (let j = i + 1; j < pool.length; j++) {
+      const d = getSplashDistanceKm(pool[i].lat, pool[i].lng, pool[j].lat, pool[j].lng);
+      if (d > maxDist) {
+        maxDist = d;
+        bestA = i;
+        bestB = j;
+      }
+    }
+  }
+  const nwScoreA = pool[bestA].lat - pool[bestA].lng * 0.4;
+  const nwScoreB = pool[bestB].lat - pool[bestB].lng * 0.4;
+  const startNode = nwScoreA >= nwScoreB ? pool[bestA] : pool[bestB];
+  const endNode = nwScoreA >= nwScoreB ? pool[bestB] : pool[bestA];
+
+  // Build open corridor path of up to 7 adjacent stops between startNode and endNode
+  const remaining = pool.filter((p) => p !== startNode && p !== endNode);
+  const path = [startNode];
+  const targetCount = Math.min(7, pool.length);
+
+  while (path.length < targetCount - 1 && remaining.length > 0) {
+    const curr = path[path.length - 1];
+    let bestIdx = 0;
+    let bestScore = Infinity;
+    for (let i = 0; i < remaining.length; i++) {
+      const cand = remaining[i];
+      const stepDist = getSplashDistanceKm(curr.lat, curr.lng, cand.lat, cand.lng);
+      const toEndDist = getSplashDistanceKm(cand.lat, cand.lng, endNode.lat, endNode.lng);
+      const detour = stepDist + toEndDist * 0.25;
+      if (detour < bestScore) {
+        bestScore = detour;
+        bestIdx = i;
+      }
+    }
+    path.push(remaining.splice(bestIdx, 1)[0]);
+  }
+  if (path.length < targetCount) path.push(endNode);
+
+  // If user's current area exists in pool but didn't land in the top 7, insert at best corridor slot
+  if (cleanAnchor) {
+    const hasAnchor = path.some((p) => p.name.toLowerCase() === cleanAnchor.toLowerCase());
+    const anchorObj = pool.find((p) => p.name.toLowerCase() === cleanAnchor.toLowerCase());
+    if (!hasAnchor && anchorObj && path.length >= 3) {
+      let bestInsert = 1;
+      let minAdded = Infinity;
+      for (let i = 0; i < path.length - 1; i++) {
+        const added =
+          getSplashDistanceKm(path[i].lat, path[i].lng, anchorObj.lat, anchorObj.lng) +
+          getSplashDistanceKm(anchorObj.lat, anchorObj.lng, path[i + 1].lat, path[i + 1].lng) -
+          getSplashDistanceKm(path[i].lat, path[i].lng, path[i + 1].lat, path[i + 1].lng);
+        if (added < minAdded) {
+          minAdded = added;
+          bestInsert = i + 1;
+        }
+      }
+      path.splice(bestInsert, 0, anchorObj);
+      if (path.length > 7) {
+        // Trim an outer intermediate neighbor furthest from anchor without breaking ends
+        path.splice(bestInsert > 3 ? 1 : path.length - 2, 1);
+      }
+    }
+  }
+
+  // Light 2-opt uncrossing on open chain
+  let improved = true;
+  let guard = 0;
+  while (improved && guard < 12) {
+    improved = false;
+    guard += 1;
+    for (let i = 0; i < path.length - 2; i++) {
+      for (let j = i + 2; j < path.length - 1; j++) {
+        const before =
+          getSplashDistanceKm(path[i].lat, path[i].lng, path[i + 1].lat, path[i + 1].lng) +
+          getSplashDistanceKm(path[j].lat, path[j].lng, path[j + 1].lat, path[j + 1].lng);
+        const after =
+          getSplashDistanceKm(path[i].lat, path[i].lng, path[j].lat, path[j].lng) +
+          getSplashDistanceKm(path[i + 1].lat, path[i + 1].lng, path[j + 1].lat, path[j + 1].lng);
+        if (after + 0.05 < before) {
+          const rev = path.slice(i + 1, j + 1).reverse();
+          path.splice(i + 1, j - i, ...rev);
+          improved = true;
+        }
+      }
+    }
+  }
+
+  return path.map((p) => p.name);
+}
+
+function extractStopsFromTimeline(lat, lng) {
+  const stops = [];
+  const sourceItems = [...(state.chronologicalPoints || []), ...(state.pins || [])];
+  for (const item of sourceItems) {
+    if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) && Number.isFinite(Number(item.lat)) && Number.isFinite(Number(item.lng))) {
+      if (getSplashDistanceKm(Number(lat), Number(lng), Number(item.lat), Number(item.lng)) > 60) continue;
+    }
+    const raw = item.name || item.address || '';
+    for (const part of String(raw).split(',')) {
+      const cleaned = cleanSplashLabel(part);
+      if (!cleaned || /^\d+$/.test(cleaned) || /^(india|usa|uk|telangana|andhra pradesh|karnataka|maharashtra|tamil nadu)$/i.test(cleaned)) continue;
+      if (!stops.some((x) => x.toLowerCase() === cleaned.toLowerCase())) {
+        stops.push(cleaned);
+        if (stops.length >= 7) return stops;
+      }
+    }
+  }
+  return stops;
+}
+
+const splashNearbyInflight = new Set();
+
+async function fetchOverpassPlacesRadius(numLat, numLng, radiusMeters) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3800);
+  try {
+    const overpassQuery = `[out:json][timeout:4];node(around:${radiusMeters},${numLat.toFixed(4)},${numLng.toFixed(4)})["place"~"suburb|neighbourhood|quarter|city_district|town|village|locality|hamlet"]["name"];out body 28;`;
+    const resp = await fetch(`https://overpass-api.de/api/interpreter?data=${encodeURIComponent(overpassQuery)}`, {
+      signal: controller.signal,
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return (Array.isArray(data?.elements) ? data.elements : [])
+      .filter((n) => n?.tags?.name && Number.isFinite(n.lat) && Number.isFinite(n.lon))
+      .map((n) => ({ name: n.tags.name, lat: n.lat, lng: n.lon }));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function discoverNearbyCityStops(lat, lng, address = '') {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (!Number.isFinite(numLat) || !Number.isFinite(numLng)) return null;
+  const bucket = getNearbyCityBucketKey(numLat, numLng);
+  const cached = getCachedNearbyStops(numLat, numLng);
+  if (cached) return cached;
+  if (splashNearbyInflight.has(bucket)) return null;
+  splashNearbyInflight.add(bucket);
+
+  try {
+    let candidates = await fetchOverpassPlacesRadius(numLat, numLng, 22000);
+    if (candidates.length < 7) {
+      const wider = await fetchOverpassPlacesRadius(numLat, numLng, 48000);
+      candidates = [...candidates, ...wider];
+    }
+
+    // Photon fallback if Overpass is rate-limited/empty
+    if (candidates.length < 5) {
+      try {
+        const pResp = await fetch(`https://photon.komoot.io/reverse?lat=${numLat}&lon=${numLng}&radius=25&limit=18`);
+        if (pResp.ok) {
+          const pData = await pResp.json();
+          for (const feat of (pData?.features || [])) {
+            const p = feat?.properties || {};
+            const coords = feat?.geometry?.coordinates || [];
+            const lbl = p.district || p.suburb || p.locality || p.city || p.town || p.village || p.name;
+            if (lbl && Number.isFinite(coords[1]) && Number.isFinite(coords[0])) {
+              candidates.push({ name: lbl, lat: coords[1], lng: coords[0] });
+            }
+          }
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+
+    const firstAddrPart = cleanSplashLabel(String(address || '').split(',')[0]);
+    const ordered = orderCandidatesAsPath(candidates, numLat, numLng, firstAddrPart);
+    if (ordered.length >= 4) {
+      saveCachedNearbyStops(numLat, numLng, ordered);
+      applySplashCityStops(ordered, firstAddrPart);
+      return ordered;
+    }
+  } catch {
+    // Non-fatal network/timeout fallback
+  } finally {
+    splashNearbyInflight.delete(bucket);
+  }
+  return null;
+}
+
 function resolveCityStopsList(lat, lng, address) {
   const addrStr = String(address || '').trim();
+  const cachedNearby = getCachedNearbyStops(lat, lng);
+  if (cachedNearby) return cachedNearby;
+
   if (addrStr) {
     for (const region of REGIONAL_SPLASH_CITIES) {
       if (region.match.test(addrStr)) {
         const firstPart = cleanSplashLabel(addrStr.split(',')[0]);
         if (firstPart) {
           const hitIdx = region.stops.findIndex((s) => s.toLowerCase().includes(firstPart.toLowerCase()));
-          if (hitIdx > 0) {
-            return [...region.stops.slice(hitIdx), ...region.stops.slice(0, hitIdx)];
+          if (hitIdx !== -1) {
+            // Preserve true geographic corridor order without jumping end -> start
+            return [...region.stops];
           }
-          if (hitIdx === -1) {
-            return [firstPart, ...region.stops.slice(0, 5)];
-          }
+          // Insert user's real area in the middle of the corridor rather than creating fake North/South names
+          const copy = [...region.stops];
+          copy.splice(Math.min(3, copy.length), 0, firstPart);
+          return copy.slice(0, 7);
         }
         return region.stops;
       }
     }
   }
+
   if (Number.isFinite(Number(lat)) && Number.isFinite(Number(lng))) {
     for (const region of REGIONAL_SPLASH_CITIES) {
       if (getSplashDistanceKm(Number(lat), Number(lng), region.lat, region.lng) <= region.radiusKm) {
@@ -4016,22 +4460,25 @@ function resolveCityStopsList(lat, lng, address) {
       }
     }
   }
+
+  const timelineLocal = extractStopsFromTimeline(lat, lng);
+  if (timelineLocal.length >= 4) {
+    return timelineLocal;
+  }
+
   if (addrStr) {
     const parts = addrStr
       .split(',')
       .map((s) => cleanSplashLabel(s))
-      .filter((s) => s && !/^\d+$/.test(s));
-    if (parts.length > 0) {
-      const unique = [];
-      for (const p of parts) {
-        if (!unique.includes(p)) unique.push(p);
-      }
-      while (unique.length < 6) {
-        unique.push(DEFAULT_HYD_STOPS[unique.length] || 'Live Route');
-      }
-      return unique.slice(0, 6);
+      .filter((s) => s && !/^\d+$/.test(s) && !/^(india|telangana|andhra pradesh|karnataka|maharashtra|tamil nadu)$/i.test(s));
+    const unique = [];
+    for (const p of [...parts, ...timelineLocal]) {
+      if (p && !unique.some((x) => x.toLowerCase() === p.toLowerCase())) unique.push(p);
     }
+    if (unique.length > 0) return unique;
   }
+
+  if (timelineLocal.length > 0) return timelineLocal;
   return DEFAULT_HYD_STOPS;
 }
 
@@ -4052,7 +4499,14 @@ function rememberSplashCityContext(lat, lng, address) {
       updatedAt: Date.now(),
     };
     localStorage.setItem(key, JSON.stringify(next));
-    applySplashCityStops(resolveCityStopsList(next.lat, next.lng, next.address));
+    const currentArea = cleanSplashLabel(next.address.split(',')[0]);
+    applySplashCityStops(resolveCityStopsList(next.lat, next.lng, next.address), currentArea);
+    const isMatchedRegional = REGIONAL_SPLASH_CITIES.some(
+      (r) => (next.address && r.match.test(next.address)) || getSplashDistanceKm(next.lat, next.lng, r.lat, r.lng) <= r.radiusKm
+    );
+    if (!isMatchedRegional && !getCachedNearbyStops(next.lat, next.lng)) {
+      discoverNearbyCityStops(next.lat, next.lng, next.address);
+    }
   } catch {
     // Ignore storage error
   }
@@ -4061,39 +4515,61 @@ function rememberSplashCityContext(lat, lng, address) {
 let activeSplashStops = [...DEFAULT_HYD_STOPS];
 let splashRouteLoopTimer = null;
 
-function applySplashCityStops(stopsList) {
-  if (!Array.isArray(stopsList) || stopsList.length < 3) return;
+function applySplashCityStops(stopsList, currentAreaHint = '') {
+  if (!Array.isArray(stopsList) || stopsList.length === 0) return;
   const full = [];
   for (let i = 0; i < 7; i++) {
     full.push(stopsList[i % stopsList.length]);
   }
   activeSplashStops = full;
+  const hintLower = cleanSplashLabel(currentAreaHint).toLowerCase();
   for (let i = 0; i < 7; i++) {
     const node = el(`ambSpot${i + 1}`);
+    const spotEl = node?.closest('.ambient-spot');
     if (node) node.textContent = full[i];
+    if (spotEl) {
+      const isCurrent = hintLower && full[i].toLowerCase() === hintLower;
+      spotEl.classList.toggle('is-current-stop', Boolean(isCurrent));
+    }
   }
   if (el('splashLeftCityTag')) {
-    el('splashLeftCityTag').textContent = `${full[0].slice(0, 11).toUpperCase()} • LIVE`;
+    const badgeName = currentAreaHint || full[0];
+    el('splashLeftCityTag').textContent = `${badgeName.slice(0, 11).toUpperCase()} • LIVE`;
   }
 }
 
-function startSplashRouteShowcaseLoop() {
+function startSplashRouteShowcaseLoop(forcedCityQuery = '') {
   let initStops = DEFAULT_HYD_STOPS;
-  if (state.profile?.id) {
+  let currentArea = '';
+  if (forcedCityQuery) {
+    currentArea = cleanSplashLabel(forcedCityQuery);
+    initStops = resolveCityStopsList(NaN, NaN, forcedCityQuery);
+  } else if (state.profile?.id) {
     try {
       const key = getSplashCityStorageKey(state.profile.id);
       const savedCity = key ? JSON.parse(localStorage.getItem(key) || 'null') : null;
       if (savedCity && (savedCity.address || Number.isFinite(Number(savedCity.lat)))) {
+        currentArea = cleanSplashLabel(String(savedCity.address || '').split(',')[0]);
         initStops = resolveCityStopsList(savedCity.lat, savedCity.lng, savedCity.address);
+        if (Number.isFinite(Number(savedCity.lat)) && !getCachedNearbyStops(savedCity.lat, savedCity.lng)) {
+          const isKnown = REGIONAL_SPLASH_CITIES.some(
+            (r) => (savedCity.address && r.match.test(savedCity.address)) || getSplashDistanceKm(savedCity.lat, savedCity.lng, r.lat, r.lng) <= r.radiusKm
+          );
+          if (!isKnown) discoverNearbyCityStops(savedCity.lat, savedCity.lng, savedCity.address);
+        }
       } else if (state.points?.length) {
         const latest = state.points[0];
+        currentArea = cleanSplashLabel(String(latest.address || '').split(',')[0]);
         initStops = resolveCityStopsList(latest.lat, latest.lng, latest.address);
+        if (Number.isFinite(Number(latest.lat))) {
+          discoverNearbyCityStops(latest.lat, latest.lng, latest.address);
+        }
       }
     } catch {
       initStops = DEFAULT_HYD_STOPS;
     }
   }
-  applySplashCityStops(initStops);
+  applySplashCityStops(initStops, currentArea);
 }
 
 function dismissLaunchSplash() {
@@ -4113,13 +4589,22 @@ function dismissLaunchSplash() {
 
 (async function boot() {
   const splashStartedAt = Date.now();
+  const urlParams = new URLSearchParams(window.location.search || '');
+  const isSplashPreview = urlParams.get('splash') === 'preview' || urlParams.get('previewSplash') === '1';
+  const forcedPreviewCity = urlParams.get('city') || '';
   loadProfileFromStorage();
-  startSplashRouteShowcaseLoop();
+  startSplashRouteShowcaseLoop(forcedPreviewCity);
   el('btnSkipLaunchSplash')?.addEventListener('click', dismissLaunchSplash);
   const skipRevealTimer = setTimeout(() => {
-    el('btnSkipLaunchSplash')?.classList.remove('hidden');
-  }, 2600);
-  const safetyDismissTimer = setTimeout(dismissLaunchSplash, 8500);
+    el('btnSkipLaunchSplash')?.classList.add('is-visible');
+  }, isSplashPreview ? 1200 : 2500);
+  const safetyDismissTimer = isSplashPreview ? 0 : setTimeout(dismissLaunchSplash, 8500);
+
+  if (isSplashPreview) {
+    updateLaunchSplash('Finding live GPS location & syncing timeline…', 45);
+    setTimeout(() => updateLaunchSplash('Location & timeline ready!', 100), 1800);
+    return;
+  }
 
   window.addEventListener('pageshow', (e) => {
     const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY) || localStorage.getItem(PROFILE_STORAGE_KEY);

@@ -5451,13 +5451,25 @@ html[data-theme="light"] .ambient-spot.is-green .ambient-pin-text { color: #0478
 html[data-theme="light"] .ambient-spot.is-blue .ambient-pin-text { color: #0369a1; }
 html[data-theme="light"] .ambient-spot.is-yellow .ambient-pin-text { color: #b45309; }
 
-.ambient-spot.sp-1 { left: 16%; top: 8.5%; animation: ambAppear 0.42s 0.04s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-2 { left: 51.5%; top: 14.25%; animation: ambAppear 0.42s 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-3 { left: 81%; top: 25.75%; animation: ambAppear 0.42s 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-center { left: 50%; top: 50.75%; animation: ambAppear 0.45s 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-4 { left: 14.5%; top: 76.75%; animation: ambAppear 0.42s 1.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-5 { left: 49.5%; top: 89%; animation: ambAppear 0.42s 1.94s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-.ambient-spot.sp-6 { left: 83%; top: 81.25%; animation: ambAppear 0.42s 2.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-1 { left: 16%; top: 7.5%; animation: ambAppear 0.42s 0.04s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-2 { left: 51.5%; top: 11.75%; animation: ambAppear 0.42s 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-3 { left: 84.75%; top: 24.4%; animation: ambAppear 0.42s 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-center { left: 50%; top: 51.25%; animation: ambAppear 0.45s 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-4 { left: 12.3%; top: 78%; animation: ambAppear 0.42s 1.62s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-5 { left: 50%; top: 87%; animation: ambAppear 0.42s 1.94s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.ambient-spot.sp-6 { left: 83.5%; top: 79.5%; animation: ambAppear 0.42s 2.24s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+.ambient-spot.is-current-stop .ambient-pin-pulse {
+  width: 28px;
+  height: 28px;
+  top: -6px;
+  opacity: 0.45;
+}
+
+.ambient-spot.is-current-stop .ambient-pin-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 @keyframes ambAppear {
   0% { opacity: 0; transform: translate(-50%, -24px) scale(0.65); }
@@ -5572,7 +5584,7 @@ html[data-theme="light"] .left-beacon-sub {
 
 .launch-radar-stage {
   position: absolute;
-  top: 38.5%;
+  top: 38%;
   left: 50%;
   transform: translate(-50%, -50%);
   width: 144px;
@@ -5584,13 +5596,14 @@ html[data-theme="light"] .left-beacon-sub {
 
 .launch-brand-block {
   position: absolute;
-  top: 63.5%;
+  top: 58%;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, 0);
   display: flex;
   flex-direction: column;
   align-items: center;
   width: 100%;
+  max-width: 240px;
   pointer-events: auto;
 }
 
@@ -5796,8 +5809,10 @@ html[data-theme="light"] .launch-splash-title {
 }
 
 .launch-splash-status {
-  margin: 6px 0 12px;
-  font-size: 13px;
+  margin: 6px 0 11px;
+  font-size: 12px;
+  line-height: 1.3;
+  max-width: 230px;
   font-weight: 600;
   color: #e0f2fe;
   min-height: 20px;
@@ -5808,7 +5823,7 @@ html[data-theme="light"] .launch-splash-status {
 }
 
 .launch-progress-track {
-  width: 230px;
+  width: 196px;
   height: 5px;
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.26);
@@ -5819,13 +5834,13 @@ html[data-theme="light"] .launch-splash-status {
   height: 100%;
   width: 26%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #10b981, #38bdf8, #ffffff);
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.72);
+  background: linear-gradient(90deg, #34d399 0%, #38bdf8 50%, #fbbf24 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
   transition: width 0.35s ease;
 }
 
 .launch-skip-btn {
-  margin-top: 14px;
+  margin-top: 12px;
   border: 1px solid rgba(186, 230, 253, 0.45);
   background: rgba(15, 38, 88, 0.68);
   color: #f8fafc;
@@ -5834,7 +5849,18 @@ html[data-theme="light"] .launch-splash-status {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 0.25s ease, transform 0.25s ease, border-color 0.15s, background 0.15s, visibility 0.25s;
+}
+
+.launch-skip-btn.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
 }
 
 .launch-skip-btn:hover {
