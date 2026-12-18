@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=53';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=54';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -4072,11 +4072,8 @@ function applySplashCityStops(stopsList) {
     const node = el(`ambSpot${i + 1}`);
     if (node) node.textContent = full[i];
   }
-  // 2-pin center route (Green Start -> Blue Dashed Line -> Yellow End)
-  if (el('splashStop1Label')) el('splashStop1Label').textContent = full[0];
-  if (el('splashStop2Label')) el('splashStop2Label').textContent = full[2];
   if (el('splashLeftCityTag')) {
-    el('splashLeftCityTag').textContent = `${full[0].slice(0, 10).toUpperCase()} • LIVE`;
+    el('splashLeftCityTag').textContent = `${full[0].slice(0, 11).toUpperCase()} • LIVE`;
   }
 }
 

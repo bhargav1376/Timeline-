@@ -5348,25 +5348,6 @@ html[data-theme="light"] .launch-splash {
   height: 100%;
   pointer-events: none;
   overflow: visible;
-  /* Hide S-curve completely across the center stage band (well before center 3-pin line) */
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #ffffff 0%,
-    #ffffff 26%,
-    rgba(255, 255, 255, 0) 34%,
-    rgba(255, 255, 255, 0) 67%,
-    #ffffff 74%,
-    #ffffff 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    #ffffff 0%,
-    #ffffff 26%,
-    rgba(255, 255, 255, 0) 34%,
-    rgba(255, 255, 255, 0) 67%,
-    #ffffff 74%,
-    #ffffff 100%
-  );
 }
 
 .scurve-guide {
@@ -5380,9 +5361,9 @@ html[data-theme="light"] .launch-splash {
 .scurve-active-dash {
   fill: none;
   stroke: url(#sCurveGrad);
-  stroke-width: 2.8;
+  stroke-width: 3;
   stroke-linecap: round;
-  stroke-dasharray: 6 9;
+  stroke-dasharray: 6 8;
 }
 
 html[data-theme="light"] .scurve-guide {
@@ -5482,11 +5463,11 @@ html[data-theme="light"] .ambient-spot.is-yellow .ambient-pin-text { color: #b45
   100% { opacity: 1; transform: translate(-50%, -15px) scale(1); }
 }
 
-/* Middle-Left Gap Telemetry Beacon (Clean borderless satellite signal node) */
+/* Upper-Left Gap Telemetry Beacon (Moved higher above the logo) */
 .splash-left-beacon {
   position: absolute;
   left: 16.5%;
-  top: 39%;
+  top: 27%;
   transform: translate(-50%, -50%);
   display: flex;
   flex-direction: column;

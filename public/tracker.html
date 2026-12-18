@@ -16,23 +16,24 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=53" />
+  <link rel="stylesheet" href="/styles.css?v=54" />
 </head>
 <body>
-  <!-- Animated 3D Logo & Live City-Aware S-Curve Launch Splash -->
+  <!-- Animated 3D Logo & Live City-Aware Full S-Curve Launch Splash -->
   <div class="launch-splash" id="appLaunchSplash" role="status" aria-live="polite" aria-label="Loading GeoTimeline">
     <div class="launch-aurora a1" aria-hidden="true"></div>
     <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
 
-    <!-- Full-Screen S-Curve Dashed Route (Green -> Blue -> Yellow, Hidden Behind Center Stage) -->
+    <!-- Full Continuous S-Curve Dashed Route (100% Visible End-to-End Behind Center Logo) -->
     <div class="launch-ambient-spots" aria-hidden="true">
       <svg class="ambient-scurve-svg" viewBox="0 0 400 800" preserveAspectRatio="none">
         <defs>
           <linearGradient id="sCurveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#34d399" stop-opacity="0.92" />
-            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.92" />
-            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.92" />
+            <stop offset="0%" stop-color="#34d399" stop-opacity="0.95" />
+            <stop offset="38%" stop-color="#38bdf8" stop-opacity="0.95" />
+            <stop offset="68%" stop-color="#fbbf24" stop-opacity="0.95" />
+            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.95" />
           </linearGradient>
           <clipPath id="sCurveRevealClip">
             <rect class="scurve-clip-rect" x="0" y="0" width="400" height="0" />
@@ -93,7 +94,7 @@
         <span class="ambient-pin-text" id="ambSpot6">HITEC City</span>
       </div>
 
-      <!-- Left Gap Filler: Animated Satellite Signal & Live Region Beacon -->
+      <!-- Upper-Left Satellite GPS Lock Beacon -->
       <div class="splash-left-beacon">
         <div class="left-beacon-orb">
           <span class="left-beacon-ring"></span>
@@ -106,7 +107,7 @@
             <path d="M7.8 11.2a4 4 0 0 0 0 1.6"/>
           </svg>
         </div>
-        <span class="left-beacon-title" id="splashLeftCityTag">HYD • LIVE</span>
+        <span class="left-beacon-title" id="splashLeftCityTag">BACHUPALLY • LIVE</span>
         <span class="left-beacon-sub" id="splashLeftCoordsTag">GPS SIGNAL</span>
       </div>
     </div>
@@ -120,40 +121,6 @@
         <span class="launch-orbit-ring r2"></span>
         <div class="launch-logo-emblem">
           <img src="/icons/icon-192.svg" width="84" height="84" alt="GeoTimeline" />
-        </div>
-      </div>
-
-      <!-- Clean 2-Pin Center Route (Middle Pin Removed: Green Pin 1 -> Blue Dash -> Yellow Pin 2) -->
-      <div class="launch-route-showcase" aria-hidden="true">
-        <svg class="launch-route-svg" viewBox="0 0 320 56" preserveAspectRatio="none" fill="none">
-          <defs>
-            <linearGradient id="splashRouteGrad" x1="20" y1="0" x2="300" y2="0" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stop-color="#34d399" />
-              <stop offset="50%" stop-color="#38bdf8" />
-              <stop offset="100%" stop-color="#fbbf24" />
-            </linearGradient>
-            <clipPath id="centerRouteClipReveal">
-              <rect class="center-clip-rect" x="0" y="0" width="0" height="56" />
-            </clipPath>
-          </defs>
-          <path class="launch-route-bg" d="M 48 34 Q 160 6, 272 24" stroke="rgba(186,230,253,0.22)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
-          <path class="launch-route-anim" clip-path="url(#centerRouteClipReveal)" d="M 48 34 Q 160 6, 272 24" stroke="url(#splashRouteGrad)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 7" />
-        </svg>
-
-        <div class="splash-pin-node p1">
-          <span class="splash-pin-pulse"></span>
-          <span class="splash-pin-mark">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-          </span>
-          <span class="splash-pin-label" id="splashStop1Label">Bachupally</span>
-        </div>
-
-        <div class="splash-pin-node p2-end">
-          <span class="splash-pin-pulse"></span>
-          <span class="splash-pin-mark">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-          </span>
-          <span class="splash-pin-label" id="splashStop2Label">Gachibowli</span>
         </div>
       </div>
 
@@ -797,6 +764,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=53"></script>
+  <script type="module" src="/app.js?v=54"></script>
 </body>
 </html>
