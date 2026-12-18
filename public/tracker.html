@@ -16,7 +16,7 @@
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=52" />
+  <link rel="stylesheet" href="/styles.css?v=53" />
 </head>
 <body>
   <!-- Animated 3D Logo & Live City-Aware S-Curve Launch Splash -->
@@ -25,14 +25,14 @@
     <div class="launch-aurora a2" aria-hidden="true"></div>
     <div class="launch-splash-grid" aria-hidden="true"></div>
 
-    <!-- Full-Screen S-Curve Dashed Route (Fades completely before center logo/route band) -->
+    <!-- Full-Screen S-Curve Dashed Route (Green -> Blue -> Yellow, Hidden Behind Center Stage) -->
     <div class="launch-ambient-spots" aria-hidden="true">
       <svg class="ambient-scurve-svg" viewBox="0 0 400 800" preserveAspectRatio="none">
         <defs>
           <linearGradient id="sCurveGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#34d399" stop-opacity="0.88" />
-            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.88" />
-            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.88" />
+            <stop offset="0%" stop-color="#34d399" stop-opacity="0.92" />
+            <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.92" />
+            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.92" />
           </linearGradient>
           <clipPath id="sCurveRevealClip">
             <rect class="scurve-clip-rect" x="0" y="0" width="400" height="0" />
@@ -41,38 +41,73 @@
 
         <path
           class="scurve-guide"
-          d="M 68 68 C 122 104, 152 128, 192 150 C 242 174, 288 194, 330 212 C 392 242, 396 340, 314 392 C 226 444, 114 480, 56 558 C 28 594, 38 616, 66 626 C 120 658, 156 688, 198 706 C 254 716, 294 686, 332 652"
+          d="M 64 68 C 118 90, 162 104, 206 114 C 258 126, 294 166, 324 206 C 392 280, 384 366, 298 414 C 204 468, 108 514, 62 616 C 98 672, 144 702, 194 704 C 248 706, 292 680, 332 646"
         />
         <path
           class="scurve-active-dash"
           clip-path="url(#sCurveRevealClip)"
-          d="M 68 68 C 122 104, 152 128, 192 150 C 242 174, 288 194, 330 212 C 392 242, 396 340, 314 392 C 226 444, 114 480, 56 558 C 28 594, 38 616, 66 626 C 120 658, 156 688, 198 706 C 254 716, 294 686, 332 652"
+          d="M 64 68 C 118 90, 162 104, 206 114 C 258 126, 294 166, 324 206 C 392 280, 384 366, 298 414 C 204 468, 108 514, 62 616 C 98 672, 144 702, 194 704 C 248 706, 292 680, 332 646"
         />
       </svg>
 
-      <div class="ambient-spot sp-1 is-featured">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot1">Bachupally</span>
+      <div class="ambient-spot sp-1 is-green">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot1">Bachupally</span>
       </div>
-      <div class="ambient-spot sp-2">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot2">KPHP</span>
+      <div class="ambient-spot sp-2 is-blue">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot2">KPHP</span>
       </div>
-      <div class="ambient-spot sp-3">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot3">Gachibowli</span>
+      <div class="ambient-spot sp-3 is-yellow">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot3">Gachibowli</span>
       </div>
-      <div class="ambient-spot sp-4">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot4">Nanakramguda</span>
+      <div class="ambient-spot sp-4 is-green">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot4">Nanakramguda</span>
       </div>
-      <div class="ambient-spot sp-5">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot5">Miyapur</span>
+      <div class="ambient-spot sp-5 is-blue">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot5">Miyapur</span>
       </div>
-      <div class="ambient-spot sp-6">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-        <span id="ambSpot6">HITEC City</span>
+      <div class="ambient-spot sp-6 is-yellow">
+        <span class="ambient-pin-pulse"></span>
+        <span class="ambient-pin-mark">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+        </span>
+        <span class="ambient-pin-text" id="ambSpot6">HITEC City</span>
+      </div>
+
+      <!-- Left Gap Filler: Animated Satellite Signal & Live Region Beacon -->
+      <div class="splash-left-beacon">
+        <div class="left-beacon-orb">
+          <span class="left-beacon-ring"></span>
+          <span class="left-beacon-ring r2"></span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a8 8 0 0 0 0-6"/>
+            <path d="M4.6 9a8 8 0 0 0 0 6"/>
+            <path d="M16.2 12.8a4 4 0 0 0 0-1.6"/>
+            <path d="M7.8 11.2a4 4 0 0 0 0 1.6"/>
+          </svg>
+        </div>
+        <span class="left-beacon-title" id="splashLeftCityTag">HYD • LIVE</span>
+        <span class="left-beacon-sub" id="splashLeftCoordsTag">GPS SIGNAL</span>
       </div>
     </div>
 
@@ -88,7 +123,7 @@
         </div>
       </div>
 
-      <!-- Borderless Sequential 3-Pin Dashed Route (Pin 1 -> Line -> Pin 2 -> Line -> Pin 3) -->
+      <!-- Clean 2-Pin Center Route (Middle Pin Removed: Green Pin 1 -> Blue Dash -> Yellow Pin 2) -->
       <div class="launch-route-showcase" aria-hidden="true">
         <svg class="launch-route-svg" viewBox="0 0 320 56" preserveAspectRatio="none" fill="none">
           <defs>
@@ -101,8 +136,8 @@
               <rect class="center-clip-rect" x="0" y="0" width="0" height="56" />
             </clipPath>
           </defs>
-          <path class="launch-route-bg" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="rgba(186,230,253,0.22)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
-          <path class="launch-route-anim" clip-path="url(#centerRouteClipReveal)" d="M 44 36 Q 102 12, 160 28 T 276 20" stroke="url(#splashRouteGrad)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-bg" d="M 48 34 Q 160 6, 272 24" stroke="rgba(186,230,253,0.22)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="6 7" />
+          <path class="launch-route-anim" clip-path="url(#centerRouteClipReveal)" d="M 48 34 Q 160 6, 272 24" stroke="url(#splashRouteGrad)" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="6 7" />
         </svg>
 
         <div class="splash-pin-node p1">
@@ -113,20 +148,12 @@
           <span class="splash-pin-label" id="splashStop1Label">Bachupally</span>
         </div>
 
-        <div class="splash-pin-node p2">
+        <div class="splash-pin-node p2-end">
           <span class="splash-pin-pulse"></span>
           <span class="splash-pin-mark">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
           </span>
-          <span class="splash-pin-label" id="splashStop2Label">KPHP</span>
-        </div>
-
-        <div class="splash-pin-node p3">
-          <span class="splash-pin-pulse"></span>
-          <span class="splash-pin-mark">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
-          </span>
-          <span class="splash-pin-label" id="splashStop3Label">Gachibowli</span>
+          <span class="splash-pin-label" id="splashStop2Label">Gachibowli</span>
         </div>
       </div>
 
@@ -770,6 +797,6 @@
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script type="module" src="/app.js?v=52"></script>
+  <script type="module" src="/app.js?v=53"></script>
 </body>
 </html>

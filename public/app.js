@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=52';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=53';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -4035,17 +4035,23 @@ function resolveCityStopsList(lat, lng, address) {
   return DEFAULT_HYD_STOPS;
 }
 
+function getSplashCityStorageKey(userId = state.profile?.id || '') {
+  return userId ? `${SPLASH_CITY_STORAGE_KEY}_${userId}` : '';
+}
+
 function rememberSplashCityContext(lat, lng, address) {
-  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+  if (!state.profile?.id || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+  const key = getSplashCityStorageKey(state.profile.id);
+  if (!key) return;
   try {
-    const prev = JSON.parse(localStorage.getItem(SPLASH_CITY_STORAGE_KEY) || '{}');
+    const prev = JSON.parse(localStorage.getItem(key) || '{}');
     const next = {
       lat: Number(lat),
       lng: Number(lng),
       address: String(address || prev.address || '').trim(),
       updatedAt: Date.now(),
     };
-    localStorage.setItem(SPLASH_CITY_STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(key, JSON.stringify(next));
     applySplashCityStops(resolveCityStopsList(next.lat, next.lng, next.address));
   } catch {
     // Ignore storage error
@@ -4054,7 +4060,6 @@ function rememberSplashCityContext(lat, lng, address) {
 
 let activeSplashStops = [...DEFAULT_HYD_STOPS];
 let splashRouteLoopTimer = null;
-let splashRouteTick = 0;
 
 function applySplashCityStops(stopsList) {
   if (!Array.isArray(stopsList) || stopsList.length < 3) return;
@@ -4067,23 +4072,29 @@ function applySplashCityStops(stopsList) {
     const node = el(`ambSpot${i + 1}`);
     if (node) node.textContent = full[i];
   }
+  // 2-pin center route (Green Start -> Blue Dashed Line -> Yellow End)
   if (el('splashStop1Label')) el('splashStop1Label').textContent = full[0];
-  if (el('splashStop2Label')) el('splashStop2Label').textContent = full[1];
-  if (el('splashStop3Label')) el('splashStop3Label').textContent = full[2];
+  if (el('splashStop2Label')) el('splashStop2Label').textContent = full[2];
+  if (el('splashLeftCityTag')) {
+    el('splashLeftCityTag').textContent = `${full[0].slice(0, 10).toUpperCase()} • LIVE`;
+  }
 }
 
 function startSplashRouteShowcaseLoop() {
   let initStops = DEFAULT_HYD_STOPS;
-  try {
-    const savedCity = JSON.parse(localStorage.getItem(SPLASH_CITY_STORAGE_KEY) || 'null');
-    if (savedCity && (savedCity.address || Number.isFinite(Number(savedCity.lat)))) {
-      initStops = resolveCityStopsList(savedCity.lat, savedCity.lng, savedCity.address);
-    } else if (state.points?.length) {
-      const latest = state.points[0];
-      initStops = resolveCityStopsList(latest.lat, latest.lng, latest.address);
+  if (state.profile?.id) {
+    try {
+      const key = getSplashCityStorageKey(state.profile.id);
+      const savedCity = key ? JSON.parse(localStorage.getItem(key) || 'null') : null;
+      if (savedCity && (savedCity.address || Number.isFinite(Number(savedCity.lat)))) {
+        initStops = resolveCityStopsList(savedCity.lat, savedCity.lng, savedCity.address);
+      } else if (state.points?.length) {
+        const latest = state.points[0];
+        initStops = resolveCityStopsList(latest.lat, latest.lng, latest.address);
+      }
+    } catch {
+      initStops = DEFAULT_HYD_STOPS;
     }
-  } catch {
-    initStops = DEFAULT_HYD_STOPS;
   }
   applySplashCityStops(initStops);
 }
@@ -4105,6 +4116,7 @@ function dismissLaunchSplash() {
 
 (async function boot() {
   const splashStartedAt = Date.now();
+  loadProfileFromStorage();
   startSplashRouteShowcaseLoop();
   el('btnSkipLaunchSplash')?.addEventListener('click', dismissLaunchSplash);
   const skipRevealTimer = setTimeout(() => {
@@ -4118,7 +4130,6 @@ function dismissLaunchSplash() {
       window.location.replace('/');
     }
   });
-  loadProfileFromStorage();
   if (!state.profile?.id || !state.profile?.name) {
     // New or logged-out user -> show the onboarding Landing Page
     const path = window.location.pathname || '/';
@@ -4149,7 +4160,7 @@ function dismissLaunchSplash() {
       renderSummary();
       renderPinsList();
       renderTimelineFeed();
-      if (cachedPts.length > 0 && !localStorage.getItem(SPLASH_CITY_STORAGE_KEY)) {
+      if (cachedPts.length > 0 && state.profile?.id && !localStorage.getItem(getSplashCityStorageKey(state.profile.id))) {
         const latestCached = cachedPts[0];
         applySplashCityStops(resolveCityStopsList(latestCached.lat, latestCached.lng, latestCached.address));
       }
