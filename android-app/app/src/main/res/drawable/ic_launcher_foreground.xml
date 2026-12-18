@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <!-- Outer radar circle -->
+    <path
+        android:pathData="M96,32 A64,64 0 1,1 95.9,32 Z"
+        android:strokeWidth="3"
+        android:strokeColor="#4738BDF8"
+        android:fillColor="#00000000" />
+    <!-- Inner emerald radar ring -->
+    <path
+        android:pathData="M96,50 A46,46 0 1,1 95.9,50 Z"
+        android:strokeWidth="4"
+        android:strokeColor="#8C34D399"
+        android:fillColor="#00000000" />
+    <!-- Crosshair ticks -->
+    <path
+        android:pathData="M96,24 L96,38 M96,154 L96,168 M24,96 L38,96 M154,96 L168,96"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeColor="#73FFFFFF" />
+    <!-- Location pin -->
+    <path
+        android:pathData="M96,146 C96,146 58,112 58,84 C58,63 75,46 96,46 C117,46 134,63 134,84 C134,112 96,146 96,146 Z"
+        android:fillColor="#F0F9FF" />
+    <!-- Beacon circle -->
+    <path
+        android:pathData="M96,68 A16,16 0 1,1 95.9,68 Z"
+        android:fillColor="#10B981" />
+    <!-- Center core -->
+    <path
+        android:pathData="M96,78 A6,6 0 1,1 95.9,78 Z"
+        android:fillColor="#FFFFFF" />
+</vector>

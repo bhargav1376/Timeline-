@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=47';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=48';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -1066,6 +1066,7 @@ function buildGeoPosFromCoords(position) {
 }
 
 function showLocationPermissionGate(mode = 'prompt', detail = '') {
+  dismissLaunchSplash();
   const gate = el('locationPermissionGate');
   const titleEl = el('locationGateTitle');
   const descEl = el('locationGateDesc');
@@ -3868,9 +3869,32 @@ function initHiddenAdminShortcuts() {
   }
 }
 
+function updateLaunchSplash(statusText, pct = 50) {
+  const txt = el('splashStatusText');
+  const fill = el('splashProgressFill');
+  if (txt && statusText) txt.textContent = statusText;
+  if (fill) fill.style.width = `${Math.max(12, Math.min(100, pct))}%`;
+}
+
+function dismissLaunchSplash() {
+  const splash = el('appLaunchSplash');
+  if (!splash || splash.classList.contains('hidden') || splash.classList.contains('is-leaving')) return;
+  splash.classList.add('is-leaving');
+  setTimeout(() => {
+    splash.classList.add('hidden');
+  }, 460);
+}
+
 // ---------------- Boot ----------------
 
 (async function boot() {
+  const splashStartedAt = Date.now();
+  el('btnSkipLaunchSplash')?.addEventListener('click', dismissLaunchSplash);
+  const skipRevealTimer = setTimeout(() => {
+    el('btnSkipLaunchSplash')?.classList.remove('hidden');
+  }, 2600);
+  const safetyDismissTimer = setTimeout(dismissLaunchSplash, 8500);
+
   window.addEventListener('pageshow', (e) => {
     const raw = sessionStorage.getItem(PROFILE_STORAGE_KEY) || localStorage.getItem(PROFILE_STORAGE_KEY);
     if (!raw || e.persisted && !raw) {
@@ -3882,16 +3906,19 @@ function initHiddenAdminShortcuts() {
     // New or logged-out user -> show the onboarding Landing Page
     const path = window.location.pathname || '/';
     if (path !== '/' && path !== '/index.html') {
+      clearTimeout(skipRevealTimer);
+      clearTimeout(safetyDismissTimer);
       window.location.replace('/');
       return;
     }
   }
 
+  updateLaunchSplash('Connecting account & engine…', 28);
   initPwaSupport();
   initHiddenAdminShortcuts();
   bindEvents();
 
-  // Instant optimistic hydration from localStorage cache so coordinates show immediately before network returns
+  // Instant optimistic hydration from localStorage cache so coordinates render cleanly underneath splash
   if (state.profile?.id) {
     const cachedPts = getUserCacheJson('geotimeline_cache_points', state.profile.id, []);
     const cachedPins = getUserCacheJson('geotimeline_cache_pins', state.profile.id, []);
@@ -3935,15 +3962,31 @@ function initHiddenAdminShortcuts() {
   if (state.trackerSettings?.mapLayer && el('leafletLayerSelect')) {
     el('leafletLayerSelect').value = state.trackerSettings.mapLayer;
   }
+  updateLaunchSplash('Preparing live map & radar…', 46);
   await initMap();
   const ok = await verifyUserPromise;
-  if (ok === false) return;
-  await Promise.all([
+  if (ok === false) {
+    clearTimeout(skipRevealTimer);
+    clearTimeout(safetyDismissTimer);
+    return;
+  }
+
+  updateLaunchSplash('Finding live GPS location & timeline…', 72);
+  await Promise.allSettled([
     syncTrackingStateFromServer(),
     tryAutoStartBrowserGps(),
     loadTimeline(false),
   ]);
   if (!state.livePosition) await syncServerLatestFix();
+
+  updateLaunchSplash('Location & timeline ready!', 100);
+  const elapsed = Date.now() - splashStartedAt;
+  const remainingIntroMs = Math.max(0, 1450 - elapsed);
+  setTimeout(() => {
+    clearTimeout(skipRevealTimer);
+    clearTimeout(safetyDismissTimer);
+    dismissLaunchSplash();
+  }, remainingIntroMs);
 
   restartTrackerPollTimer();
 

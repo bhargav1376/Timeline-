@@ -75,6 +75,29 @@ class LocationTrackingService : Service(), LocationListener {
         return START_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val session = SessionStore.load(this)
+        if (session.trackingActive && session.userId.isNotBlank()) {
+            scheduleRestartAlarm()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
+    private fun scheduleRestartAlarm() {
+        val restartIntent = Intent(applicationContext, BootReceiver::class.java).apply {
+            action = BootReceiver.ACTION_RESTART_TRACKING
+        }
+        val pi = PendingIntent.getBroadcast(
+            applicationContext,
+            4005,
+            restartIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val am = getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return
+        val triggerAt = android.os.SystemClock.elapsedRealtime() + 1200L
+        am.setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+    }
+
     private fun startLocationUpdates(intervalSec: Int) {
         val lm = locationManager ?: return
         val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

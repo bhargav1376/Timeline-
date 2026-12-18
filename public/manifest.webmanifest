@@ -1,5 +1,4 @@
 {
-  "id": "/?source=pwa",
   "name": "GeoTimeline — Live Location Tracker",
   "short_name": "GeoTimeline",
   "description": "Always-on exact lat/lng location timeline tracker with named pins and Google Maps links.",
@@ -10,31 +9,18 @@
   "orientation": "any",
   "background_color": "#0b101b",
   "theme_color": "#2563eb",
-  "categories": ["navigation", "utilities"],
   "icons": [
-    {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any maskable"
-    },
     {
       "src": "/icons/icon-192.svg",
       "sizes": "192x192",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     },
     {
       "src": "/icons/icon-512.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
     }
   ]
 }

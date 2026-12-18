@@ -1,5 +1,5 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=47';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=48';
 
 function formatShortName(name, maxVisible = 7) {
   const clean = String(name || '').trim();

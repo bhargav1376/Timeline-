@@ -5280,3 +5280,232 @@ html[data-theme="light"] .new-profile-hero-banner {
   font-size: 11px;
   color: var(--text-muted);
 }
+
+/* 3D Animated Logo & Live Location Finding Launch Splash */
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(37, 99, 235, 0.28), transparent 58%),
+    radial-gradient(circle at 20% 80%, rgba(16, 185, 129, 0.16), transparent 50%),
+    #070b14;
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.45s;
+}
+
+html[data-theme="light"] .launch-splash {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(37, 99, 235, 0.16), transparent 58%),
+    radial-gradient(circle at 20% 80%, rgba(16, 185, 129, 0.12), transparent 50%),
+    #f1f5f9;
+}
+
+.launch-splash.is-leaving {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+
+.launch-splash-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+  background-size: 38px 38px;
+  mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.85) 10%, transparent 72%);
+  pointer-events: none;
+}
+
+.launch-splash-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  width: min(360px, 100%);
+  animation: splashStageEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes splashStageEnter {
+  0% { opacity: 0; transform: translateY(18px) scale(0.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.launch-radar-stage {
+  position: relative;
+  width: 156px;
+  height: 156px;
+  display: grid;
+  place-items: center;
+  perspective: 900px;
+  margin-bottom: 10px;
+}
+
+.launch-sonar {
+  position: absolute;
+  inset: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.52);
+  animation: launchSonarWave 2.4s cubic-bezier(0.15, 0.6, 0.35, 1) infinite;
+}
+
+.launch-sonar.s2 {
+  animation-delay: 0.8s;
+  border-color: rgba(52, 211, 153, 0.48);
+}
+
+.launch-sonar.s3 {
+  animation-delay: 1.6s;
+}
+
+@keyframes launchSonarWave {
+  0% { transform: scale(0.65); opacity: 0.85; }
+  100% { transform: scale(1.68); opacity: 0; }
+}
+
+.launch-orbit-ring {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  border: 1.6px dashed rgba(96, 165, 250, 0.55);
+  pointer-events: none;
+}
+
+.launch-orbit-ring.r1 {
+  animation: orbSpinX 5.5s linear infinite;
+}
+
+.launch-orbit-ring.r2 {
+  inset: 14px;
+  border-style: solid;
+  border-color: rgba(52, 211, 153, 0.45);
+  animation: orbSpinY 4.2s linear infinite reverse;
+}
+
+.launch-logo-emblem {
+  position: relative;
+  z-index: 2;
+  width: 90px;
+  height: 90px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  box-shadow:
+    0 18px 40px rgba(14, 165, 233, 0.38),
+    0 0 0 1px rgba(186, 230, 253, 0.35);
+  animation: splashLogoFloat 2.6s ease-in-out infinite;
+}
+
+.launch-logo-emblem img {
+  display: block;
+  border-radius: 22px;
+}
+
+@keyframes splashLogoFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.03); }
+}
+
+.launch-route-svg {
+  width: 220px;
+  height: 36px;
+  margin-bottom: 10px;
+  overflow: visible;
+}
+
+.launch-route-anim {
+  stroke-dasharray: 290;
+  stroke-dashoffset: 290;
+  animation: splashRouteDraw 1.9s ease-in-out infinite alternate;
+}
+
+@keyframes splashRouteDraw {
+  0% { stroke-dashoffset: 290; }
+  100% { stroke-dashoffset: 0; }
+}
+
+.launch-route-dot {
+  animation: pulseDot 1.6s ease-in-out infinite;
+}
+
+.launch-route-dot.d2 {
+  animation-delay: 0.35s;
+}
+
+.launch-route-dot.d3 {
+  animation-delay: 0.7s;
+}
+
+.launch-splash-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #ffffff, #7dd3fc, #34d399);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html[data-theme="light"] .launch-splash-title {
+  background: linear-gradient(135deg, #0f172a, #1d4ed8, #059669);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.launch-splash-status {
+  margin: 6px 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #bae6fd;
+  min-height: 20px;
+}
+
+html[data-theme="light"] .launch-splash-status {
+  color: #1e40af;
+}
+
+.launch-progress-track {
+  width: 220px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+  overflow: hidden;
+}
+
+.launch-progress-fill {
+  height: 100%;
+  width: 26%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981, #38bdf8, #2563eb);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.65);
+  transition: width 0.35s ease;
+}
+
+.launch-skip-btn {
+  margin-top: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.launch-skip-btn:hover {
+  border-color: #38bdf8;
+  background: rgba(37, 99, 235, 0.3);
+}
+
+html[data-theme="light"] .launch-skip-btn {
+  background: #ffffff;
+  color: #0f172a;
+}
