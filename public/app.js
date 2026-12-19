@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=63';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=64';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -1080,6 +1080,33 @@ function buildGeoPosFromCoords(position) {
   };
 }
 
+function isNativeAndroidApp() {
+  try {
+    return Boolean(window.GeoTimelineNative?.isNativeApp?.());
+  } catch {
+    return false;
+  }
+}
+
+function hasNativeLocationPerm() {
+  try {
+    return Boolean(window.GeoTimelineNative?.hasLocationPermission?.());
+  } catch {
+    return false;
+  }
+}
+
+function isNativeDeviceGpsOn() {
+  try {
+    if (typeof window.GeoTimelineNative?.isLocationEnabled === 'function') {
+      return Boolean(window.GeoTimelineNative.isLocationEnabled());
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 function showLocationPermissionGate(mode = 'prompt', detail = '') {
   dismissLaunchSplash();
   const gate = el('locationPermissionGate');
@@ -1089,7 +1116,15 @@ function showLocationPermissionGate(mode = 'prompt', detail = '') {
   const btn = el('btnAllowLocationGate');
   if (!gate) return;
 
-  if (mode === 'denied') {
+  if (mode === 'gps_off') {
+    if (titleEl) titleEl.textContent = 'Turn On Location to Continue';
+    if (descEl) {
+      descEl.textContent =
+        detail || 'Your phone Location / GPS is currently turned off. Turn on Location to continue using GeoTimeline.';
+    }
+    blockedEl?.classList.remove('hidden');
+    if (btn) btn.querySelector('span').textContent = isNativeAndroidApp() ? 'Turn On Location' : 'Retry Location Access';
+  } else if (mode === 'denied') {
     if (titleEl) titleEl.textContent = 'Location Permission Blocked';
     if (descEl) {
       descEl.textContent =
@@ -1111,6 +1146,33 @@ function showLocationPermissionGate(mode = 'prompt', detail = '') {
 
 function hideLocationPermissionGate() {
   el('locationPermissionGate')?.classList.add('hidden');
+}
+
+function checkNativeLocationStateAndGate() {
+  if (!isNativeAndroidApp()) return true;
+  if (!hasNativeLocationPerm()) {
+    state.locationPermissionState = 'denied';
+    state.latestSensorPos = null;
+    stopSilentBrowserGps();
+    showLocationPermissionGate(
+      'denied',
+      'Location permission is required. Allow Location permission to continue using GeoTimeline.'
+    );
+    applyTrackingStatusUI();
+    return false;
+  }
+  if (!isNativeDeviceGpsOn()) {
+    state.locationPermissionState = 'denied';
+    state.latestSensorPos = null;
+    stopSilentBrowserGps();
+    showLocationPermissionGate(
+      'gps_off',
+      'Your phone Location / GPS is turned off. Turn on Location to continue using GeoTimeline.'
+    );
+    applyTrackingStatusUI();
+    return false;
+  }
+  return true;
 }
 
 async function recordPosPoint(pos, { exactTick = true } = {}) {
@@ -1207,6 +1269,10 @@ async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = f
 
 function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGateOnDeny = true } = {}) {
   return new Promise((resolve) => {
+    if (!checkNativeLocationStateAndGate()) {
+      resolve(null);
+      return;
+    }
     if (!navigator.geolocation) {
       if (enforceGateOnDeny) {
         showLocationPermissionGate('denied', 'Browser Geolocation is not supported in this browser.');
@@ -1225,8 +1291,16 @@ function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGa
       (err) => {
         if (err && err.code === 1 && enforceGateOnDeny) {
           state.locationPermissionState = 'denied';
+          state.latestSensorPos = null;
           stopSilentBrowserGps();
           showLocationPermissionGate('denied');
+        } else if (err && err.code === 2 && enforceGateOnDeny) {
+          if ((isNativeAndroidApp() && !isNativeDeviceGpsOn()) || !state.livePosition) {
+            state.locationPermissionState = 'denied';
+            state.latestSensorPos = null;
+            stopSilentBrowserGps();
+            showLocationPermissionGate('gps_off');
+          }
         }
         resolve(null);
       },
@@ -1236,6 +1310,7 @@ function captureImmediateGpsFix({ centerMap = true, forceAdopt = true, enforceGa
 }
 
 async function runExactCadenceStep() {
+  if (!checkNativeLocationStateAndGate()) return;
   if (!state.browserGpsActive || !state.trackingActive || state.locationPermissionState !== 'granted') return;
   const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
   const intervalMs = intervalSec * 1000;
@@ -1281,8 +1356,16 @@ async function runExactCadenceStep() {
         clearTimeout(guardTimer);
         if (err && err.code === 1) {
           state.locationPermissionState = 'denied';
+          state.latestSensorPos = null;
           stopSilentBrowserGps();
           showLocationPermissionGate('denied');
+          applyTrackingStatusUI();
+        } else if (err && err.code === 2 && (!isNativeAndroidApp() || !isNativeDeviceGpsOn())) {
+          state.locationPermissionState = 'denied';
+          state.latestSensorPos = null;
+          stopSilentBrowserGps();
+          showLocationPermissionGate('gps_off');
+          applyTrackingStatusUI();
         } else if (state.latestSensorPos && state.trackingActive) {
           await recordPosPoint(state.latestSensorPos, { exactTick: true });
         }
@@ -1319,6 +1402,7 @@ function scheduleNextExactTick() {
 }
 
 function startSilentBrowserGps() {
+  if (!checkNativeLocationStateAndGate()) return;
   if (!state.trackingActive || !navigator.geolocation || state.browserGpsActive) return;
   const intervalSec = Math.max(1, Math.min(3600, Math.round(Number(state.trackerSettings?.trackIntervalSec || 5))));
   const pollMs = intervalSec * 1000;
@@ -1336,8 +1420,16 @@ function startSilentBrowserGps() {
     (err) => {
       if (err && err.code === 1) {
         state.locationPermissionState = 'denied';
+        state.latestSensorPos = null;
         stopSilentBrowserGps();
         showLocationPermissionGate('denied');
+        applyTrackingStatusUI();
+      } else if (err && err.code === 2 && (!isNativeAndroidApp() || !isNativeDeviceGpsOn())) {
+        state.locationPermissionState = 'denied';
+        state.latestSensorPos = null;
+        stopSilentBrowserGps();
+        showLocationPermissionGate('gps_off');
+        applyTrackingStatusUI();
       }
     },
     { enableHighAccuracy: true, maximumAge: Math.min(2000, pollMs), timeout: 15000 }
@@ -2355,25 +2447,28 @@ function bindEvents() {
     state.selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
     updateProfileBadgePreview();
   });
-  function hasNativeLocationGrant() {
-    try {
-      return Boolean(window.GeoTimelineNative?.hasLocationPermission?.());
-    } catch {
-      return false;
-    }
-  }
-
   function requestLocationPermissionFromGate() {
     const btn = el('btnAllowLocationGate');
     if (!navigator.geolocation) {
       showLocationPermissionGate('denied', 'Geolocation is unavailable in this browser.');
       return;
     }
+    if (isNativeAndroidApp() && hasNativeLocationPerm() && !isNativeDeviceGpsOn()) {
+      try {
+        window.GeoTimelineNative?.openLocationSettings?.();
+      } catch {
+        // Ignore bridge mismatch
+      }
+      showLocationPermissionGate(
+        'gps_off',
+        'Your phone Location / GPS is turned off. Turn on Location to continue using GeoTimeline.'
+      );
+      return;
+    }
     if (
-      window.GeoTimelineNative &&
-      typeof window.GeoTimelineNative.hasLocationPermission === 'function' &&
-      !window.GeoTimelineNative.hasLocationPermission() &&
-      typeof window.GeoTimelineNative.requestLocationPermission === 'function'
+      isNativeAndroidApp() &&
+      !hasNativeLocationPerm() &&
+      typeof window.GeoTimelineNative?.requestLocationPermission === 'function'
     ) {
       try {
         window.GeoTimelineNative.requestLocationPermission();
@@ -2387,6 +2482,10 @@ function bindEvents() {
     }
     navigator.geolocation.getCurrentPosition(
       async (position) => {
+        if (!checkNativeLocationStateAndGate()) {
+          if (btn) btn.disabled = false;
+          return;
+        }
         const pos = buildGeoPosFromCoords(position);
         await handleIncomingBrowserFix(pos, { centerMap: true, forceAdopt: true });
         if (state.trackingActive) startSilentBrowserGps();
@@ -2402,7 +2501,15 @@ function bindEvents() {
           btn.disabled = false;
           btn.querySelector('span').textContent = 'Allow Location Access';
         }
-        if (hasNativeLocationGrant() && (!err || err.code !== 1)) {
+        if (isNativeAndroidApp() && !isNativeDeviceGpsOn()) {
+          state.locationPermissionState = 'denied';
+          showLocationPermissionGate(
+            'gps_off',
+            'Your phone Location / GPS is turned off. Turn on Location to continue using GeoTimeline.'
+          );
+          return;
+        }
+        if (hasNativeLocationPerm() && isNativeDeviceGpsOn() && (!err || err.code !== 1)) {
           state.locationPermissionState = 'granted';
           hideLocationPermissionGate();
           if (state.trackingActive) startSilentBrowserGps();
@@ -2410,20 +2517,52 @@ function bindEvents() {
           showToast('Waiting for GPS satellite fix…');
           return;
         }
+        const mode = err && err.code === 1 ? 'denied' : 'gps_off';
         const msg =
           err && err.code === 1
             ? 'Location access was blocked. Allow Location in your app/browser settings and enable Phone GPS to proceed.'
             : 'Unable to read GPS signal. Turn on Phone Location / High-Accuracy GPS and tap Retry.';
-        showLocationPermissionGate('denied', msg);
+        showLocationPermissionGate(mode, msg);
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
   }
 
   window.__onNativeLocationGranted = async () => {
+    if (!checkNativeLocationStateAndGate()) return;
     state.locationPermissionState = 'granted';
     hideLocationPermissionGate();
     await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+    if (state.trackingActive) startSilentBrowserGps();
+    applyTrackingStatusUI();
+  };
+
+  window.__onNativeLocationStateChanged = async (permOk, gpsOn) => {
+    if (!permOk) {
+      state.locationPermissionState = 'denied';
+      state.latestSensorPos = null;
+      stopSilentBrowserGps();
+      showLocationPermissionGate(
+        'denied',
+        'Location permission was revoked. Allow Location permission to continue using GeoTimeline.'
+      );
+      applyTrackingStatusUI();
+      return;
+    }
+    if (!gpsOn) {
+      state.locationPermissionState = 'denied';
+      state.latestSensorPos = null;
+      stopSilentBrowserGps();
+      showLocationPermissionGate(
+        'gps_off',
+        'Your phone Location / GPS is turned off. Turn on Location to continue using GeoTimeline.'
+      );
+      applyTrackingStatusUI();
+      return;
+    }
+    state.locationPermissionState = 'granted';
+    hideLocationPermissionGate();
+    await captureImmediateGpsFix({ centerMap: !state.hasCenteredInitially, forceAdopt: true });
     if (state.trackingActive) startSilentBrowserGps();
     applyTrackingStatusUI();
   };
@@ -3252,12 +3391,16 @@ async function tryAutoStartBrowserGps() {
     return;
   }
 
-  const nativeGranted = Boolean(window.GeoTimelineNative?.hasLocationPermission?.());
-  if (nativeGranted) {
+  if (isNativeAndroidApp()) {
+    if (!checkNativeLocationStateAndGate()) {
+      return;
+    }
     state.locationPermissionState = 'granted';
     hideLocationPermissionGate();
-    await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
-    if (state.trackingActive) startSilentBrowserGps();
+    await captureImmediateGpsFix({ centerMap: true, forceAdopt: true, enforceGateOnDeny: true });
+    if (state.trackingActive && state.locationPermissionState === 'granted') {
+      startSilentBrowserGps();
+    }
     applyTrackingStatusUI();
     return;
   }
@@ -4822,6 +4965,7 @@ function dismissLaunchSplash() {
     const now = Date.now();
     if (now - focusSyncAt < 900) return;
     focusSyncAt = now;
+    if (isNativeAndroidApp()) checkNativeLocationStateAndGate();
     syncTrackingStateFromServer();
     loadTimeline(true);
   };
@@ -4840,6 +4984,9 @@ function dismissLaunchSplash() {
         : null,
     onResumeTick: () => {
       syncTrackingStateFromServer();
+      if (isNativeAndroidApp() && !checkNativeLocationStateAndGate()) {
+        return;
+      }
       if (state.trackingActive && state.locationPermissionState === 'granted') {
         captureImmediateGpsFix({ centerMap: false, forceAdopt: true, enforceGateOnDeny: true });
       } else {

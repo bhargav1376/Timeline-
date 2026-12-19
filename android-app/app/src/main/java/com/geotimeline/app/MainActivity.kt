@@ -4,13 +4,16 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.PowerManager
 import android.provider.Settings
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
@@ -24,25 +27,47 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
+    private var userRequestedLocationPerm = false
+    private var locationReceiverRegistered = false
+
+    private val locationProviderReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            notifyLocationStateToWeb()
+        }
+    }
 
     private val foregroundPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
+        val wasUserTriggered = userRequestedLocationPerm
+        userRequestedLocationPerm = false
         val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (fineGranted) {
+        if (fineGranted || hasAnyLocationPermission()) {
             ensureBackgroundPermissionOnce()
             val session = SessionStore.load(this)
             if (session.trackingActive && session.userId.isNotBlank()) {
                 LocationTrackingService.syncServiceState(this, session)
             }
-            runCatching { webView.evaluateJavascript("window.__onNativeLocationGranted && window.__onNativeLocationGranted();", null) }
+            if (isDeviceLocationEnabled()) {
+                runCatching { webView.evaluateJavascript("window.__onNativeLocationGranted && window.__onNativeLocationGranted();", null) }
+            }
+        } else if (wasUserTriggered) {
+            val canShowRationale =
+                ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_FINE_LOCATION) ||
+                    ActivityCompat.shouldShowRequestPermissionRationale(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (!canShowRationale) {
+                openAppPermissionSettings()
+            }
         }
+        notifyLocationStateToWeb()
     }
 
     private val backgroundPermLauncher = registerForActivityResult(
@@ -92,6 +117,11 @@ class MainActivity : AppCompatActivity() {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     return true
                 }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    notifyLocationStateToWeb()
+                }
             }
 
             webChromeClient = object : WebChromeClient() {
@@ -120,6 +150,75 @@ class MainActivity : AppCompatActivity() {
         })
 
         requestForegroundPermissions()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!locationReceiverRegistered) {
+            val filter = IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION).apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    addAction(LocationManager.MODE_CHANGED_ACTION)
+                }
+            }
+            ContextCompat.registerReceiver(
+                this,
+                locationProviderReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
+            locationReceiverRegistered = true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notifyLocationStateToWeb()
+    }
+
+    override fun onStop() {
+        if (locationReceiverRegistered) {
+            runCatching { unregisterReceiver(locationProviderReceiver) }
+            locationReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
+    private fun isDeviceLocationEnabled(): Boolean {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return LocationManagerCompat.isLocationEnabled(lm)
+    }
+
+    private fun notifyLocationStateToWeb() {
+        if (!::webView.isInitialized) return
+        val permOk = hasAnyLocationPermission()
+        val gpsOn = isDeviceLocationEnabled()
+        runCatching {
+            webView.post {
+                webView.evaluateJavascript(
+                    "window.__onNativeLocationStateChanged && window.__onNativeLocationStateChanged($permOk, $gpsOn);",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun openDeviceLocationSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        }.onFailure {
+            openAppPermissionSettings()
+        }
+    }
+
+    private fun openAppPermissionSettings() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
     }
 
     private fun hasAnyLocationPermission(): Boolean {
@@ -187,8 +286,23 @@ class MainActivity : AppCompatActivity() {
         fun hasLocationPermission(): Boolean = hasAnyLocationPermission()
 
         @JavascriptInterface
+        fun isLocationEnabled(): Boolean = isDeviceLocationEnabled()
+
+        @JavascriptInterface
+        fun openLocationSettings() {
+            runOnUiThread { openDeviceLocationSettings() }
+        }
+
+        @JavascriptInterface
         fun requestLocationPermission() {
-            runOnUiThread { requestForegroundPermissions() }
+            runOnUiThread {
+                if (hasAnyLocationPermission() && !isDeviceLocationEnabled()) {
+                    openDeviceLocationSettings()
+                } else {
+                    userRequestedLocationPerm = true
+                    requestForegroundPermissions()
+                }
+            }
         }
     }
 }
