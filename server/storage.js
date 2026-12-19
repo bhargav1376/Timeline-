@@ -11,6 +11,7 @@ class TimelineStorage {
     this._pgAdapter = null;
     this._syncInFlight = null;
     this._lastCloudSyncAt = 0;
+    this._lastCloudRev = '';
     this._lastDiskWriteAt = 0;
     this.data = {
       points: [],
@@ -110,7 +111,7 @@ class TimelineStorage {
     if (!pg && !cfg) return false;
 
     const now = Date.now();
-    const minCooldownMs = process.env.VERCEL ? 2500 : 12000;
+    const minCooldownMs = pg ? (process.env.VERCEL ? 700 : 2500) : (process.env.VERCEL ? 2500 : 12000);
     if (!force && !this.cloudDirty && this._lastCloudSyncAt > 0 && now - this._lastCloudSyncAt < minCooldownMs) {
       return true;
     }
@@ -122,7 +123,16 @@ class TimelineStorage {
     this._syncInFlight = (async () => {
       if (pg) {
         try {
+          if (!force && !this.cloudDirty && this._lastCloudRev) {
+            const remoteRev = await pg.getStoreRev();
+            if (remoteRev && remoteRev === this._lastCloudRev) {
+              this._lastCloudSyncAt = Date.now();
+              return true;
+            }
+          }
           const loaded = await pg.loadAllData();
+          this._lastCloudRev = loaded.storeRev || '';
+          delete loaded.storeRev;
           this.data = loaded;
           this.pgOps = [];
           this.cloudDirty = false;
@@ -230,11 +240,14 @@ class TimelineStorage {
       }
       const ops = this.pgOps.splice(0, this.pgOps.length);
       try {
-        await pg.flushOps(ops, {
+        const rev = await pg.flushOps(ops, {
           hostUserId: this.data.hostUserId || '',
           deletedUserIds: this.data.deletedUserIds || [],
           trackingByUser: this.data.trackingByUser || {},
         });
+        if (rev) {
+          this._lastCloudRev = rev;
+        }
         this.cloudDirty = this.pgOps.length > 0;
         this._lastCloudSyncAt = Date.now();
         return true;

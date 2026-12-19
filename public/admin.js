@@ -1,5 +1,5 @@
 /* global L */
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=60';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=63';
 
 function formatShortName(name, maxVisible = 7) {
   const clean = String(name || '').trim();
@@ -78,6 +78,8 @@ const state = {
   keepSelectedPopupOpen: false,
   autoPanPopupOnce: false,
   isRebuildingOverlays: false,
+  timelineRenderLimit: 60,
+  fullViewRenderLimit: 100,
   fullViewMode: null,
   activeDate: getTodayDateKey(),
   theme: 'dark',
@@ -396,11 +398,13 @@ function logoutAdmin() {
 function initMap() {
   const layerKey = el('adminLayerSelect')?.value || state.adminSettings?.mapLayer || 'google_streets';
   const provider = TILE_PROVIDERS[layerKey] || TILE_PROVIDERS.google_streets;
-  state.map = L.map('map', { zoomControl: true, attributionControl: false }).setView([17.4259, 78.3264], 13);
+  state.map = L.map('map', { zoomControl: true, attributionControl: false, preferCanvas: true }).setView([17.4259, 78.3264], 13);
   state.tileLayer = L.tileLayer(provider.url, {
     maxZoom: 20,
     subdomains: provider.subdomains,
     attribution: provider.attribution,
+    keepBuffer: 4,
+    updateWhenIdle: false,
   }).addTo(state.map);
   state.usersLayer = L.layerGroup().addTo(state.map);
   state.timelineLayer = L.layerGroup().addTo(state.map);
@@ -997,13 +1001,16 @@ function renderSelectedUserTimelineFeed(points) {
   }
 
   container.innerHTML = '';
+  const frag = document.createDocumentFragment();
   if (state.selectedPointId) {
     const selectedPt = points.find((p) => p.id === state.selectedPointId);
-    if (selectedPt) container.appendChild(buildAdminSelectedFixBanner(selectedPt));
+    if (selectedPt) frag.appendChild(buildAdminSelectedFixBanner(selectedPt));
   }
 
-  points.forEach((pt, idx) => {
-    const isLast = idx === points.length - 1;
+  const limit = Math.max(60, Number(state.timelineRenderLimit) || 60);
+  const visiblePoints = points.slice(0, limit);
+  visiblePoints.forEach((pt, idx) => {
+    const isLast = idx === visiblePoints.length - 1;
     const isSelected = state.selectedPointId === pt.id;
     const item = document.createElement('div');
     item.className = 'timeline-item';
@@ -1023,8 +1030,23 @@ function renderSelectedUserTimelineFeed(points) {
 
     item.appendChild(spine);
     item.appendChild(createAdminTimelineCardElement(pt, idx, false));
-    container.appendChild(item);
+    frag.appendChild(item);
   });
+
+  if (points.length > visiblePoints.length) {
+    const remaining = points.length - visiblePoints.length;
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn btn-sm btn-ghost';
+    moreBtn.style.cssText = 'width:100%;margin-top:8px;justify-content:center;';
+    moreBtn.textContent = `Load More Fixes (${remaining} older)`;
+    moreBtn.addEventListener('click', () => {
+      state.timelineRenderLimit = limit + 100;
+      renderSelectedUserTimelineFeed(points);
+    });
+    frag.appendChild(moreBtn);
+  }
+  container.appendChild(frag);
 }
 
 function renderSelectedUserMapPath(points, pins, shouldFit = false) {
@@ -1050,9 +1072,14 @@ function renderSelectedUserMapPath(points, pins, shouldFit = false) {
       bounds.push([chrono[0].lat, chrono[0].lng]);
     }
 
+    const dotStride = chrono.length > 220 ? Math.ceil(chrono.length / 220) : 1;
     let selectedDotRef = null;
-    for (const pt of chrono) {
+    for (let i = 0; i < chrono.length; i += 1) {
+      const pt = chrono[i];
       const isSelected = state.selectedPointId === pt.id;
+      if (dotStride > 1 && !isSelected && i !== 0 && i !== chrono.length - 1 && i % dotStride !== 0) {
+        continue;
+      }
       const dot = L.circleMarker([pt.lat, pt.lng], {
         radius: isSelected ? 7 : 4,
         color: isSelected ? '#ffffff' : '#1d4ed8',
@@ -1223,9 +1250,26 @@ function renderAdminFullViewContent() {
     return;
   }
 
-  points.forEach((pt, idx) => {
-    body.appendChild(createAdminTimelineCardElement(pt, idx, true));
+  const frag = document.createDocumentFragment();
+  const limit = Math.max(100, Number(state.fullViewRenderLimit) || 100);
+  const visiblePoints = points.slice(0, limit);
+  visiblePoints.forEach((pt, idx) => {
+    frag.appendChild(createAdminTimelineCardElement(pt, idx, true));
   });
+  if (points.length > visiblePoints.length) {
+    const remaining = points.length - visiblePoints.length;
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn btn-sm btn-ghost';
+    moreBtn.style.cssText = 'width:100%;margin-top:8px;justify-content:center;';
+    moreBtn.textContent = `Load More (${remaining} older)`;
+    moreBtn.addEventListener('click', () => {
+      state.fullViewRenderLimit = limit + 150;
+      renderAdminFullViewContent();
+    });
+    frag.appendChild(moreBtn);
+  }
+  body.appendChild(frag);
 }
 
 function clearSelectedUser() {
@@ -1233,6 +1277,8 @@ function clearSelectedUser() {
   state.selectedUserTimeline = null;
   state.selectedPointId = null;
   state.selectedPinId = null;
+  state.timelineRenderLimit = 60;
+  state.fullViewRenderLimit = 100;
   state.lastUsersSignature = '';
   state.lastTimelineSignature = '';
   state.keepSelectedPopupOpen = false;

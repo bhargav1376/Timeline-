@@ -402,6 +402,17 @@ async function restoreAndLaunchByUniqueId() {
       sessionStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
       localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(user));
       rememberKnownProfile(user);
+      if (window.GeoTimelineNative && typeof window.GeoTimelineNative.syncSession === 'function') {
+        window.GeoTimelineNative.syncSession(
+          JSON.stringify({
+            apiBaseUrl: window.location.origin,
+            userId: user.id || '',
+            userName: user.name || '',
+            trackingActive: user.trackingActive !== false,
+            trackIntervalSec: Math.max(1, Math.min(3600, Number(user.trackIntervalSec || 5))),
+          })
+        );
+      }
     } catch {
       // Ignore storage errors
     }

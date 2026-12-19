@@ -29,7 +29,6 @@ import androidx.core.content.ContextCompat
 class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private var askedBackgroundOnce = false
 
     private val foregroundPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -37,18 +36,19 @@ class MainActivity : AppCompatActivity() {
         val fineGranted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (fineGranted) {
-            ensureBackgroundAndNotificationAccess()
+            ensureBackgroundPermissionOnce()
             val session = SessionStore.load(this)
             if (session.trackingActive && session.userId.isNotBlank()) {
                 LocationTrackingService.syncServiceState(this, session)
             }
+            runCatching { webView.evaluateJavascript("window.__onNativeLocationGranted && window.__onNativeLocationGranted();", null) }
         }
     }
 
     private val backgroundPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
-        requestBatteryOptimizationExemptionIfNeeded()
+        // Done without forcing battery settings screen on launch
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -99,12 +99,9 @@ class MainActivity : AppCompatActivity() {
                     origin: String?,
                     callback: GeolocationPermissions.Callback?
                 ) {
-                    val hasLoc = ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.ACCESS_FINE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED
+                    val hasLoc = hasAnyLocationPermission()
                     if (!hasLoc) requestForegroundPermissions()
-                    callback?.invoke(origin, hasLoc, false)
+                    callback?.invoke(origin, hasLoc, true)
                 }
             }
         }
@@ -125,6 +122,18 @@ class MainActivity : AppCompatActivity() {
         requestForegroundPermissions()
     }
 
+    private fun hasAnyLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
     private fun requestForegroundPermissions() {
         val perms = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
@@ -139,45 +148,29 @@ class MainActivity : AppCompatActivity() {
         if (missing.isNotEmpty()) {
             foregroundPermLauncher.launch(missing.toTypedArray())
         } else {
-            ensureBackgroundAndNotificationAccess()
+            ensureBackgroundPermissionOnce()
         }
     }
 
-    private fun ensureBackgroundAndNotificationAccess() {
+    private fun ensureBackgroundPermissionOnce() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val hasBg = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_BACKGROUND_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        if (hasBg || askedBackgroundOnce) {
-            requestBatteryOptimizationExemptionIfNeeded()
-            return
-        }
-        askedBackgroundOnce = true
+        if (hasBg) return
+        val prefs = getSharedPreferences("geotimeline_native_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("asked_bg_perm", false)) return
+        prefs.edit().putBoolean("asked_bg_perm", true).apply()
+
         AlertDialog.Builder(this)
-            .setTitle("Allow Background Timeline Tracking")
-            .setMessage("To record your GeoTimeline coordinates continuously even when the app is closed (just like Google Timeline), choose \"Allow all the time\" on the next screen.")
-            .setPositiveButton("Continue") { _, _ ->
+            .setTitle("Background Timeline Tracking")
+            .setMessage("To record your timeline when the app is closed, choose \"Allow all the time\" on the next screen.")
+            .setPositiveButton("Allow") { _, _ ->
                 backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
             }
-            .setNegativeButton("Later", null)
+            .setNegativeButton("Not now", null)
             .show()
-    }
-
-    @SuppressLint("BatteryLife")
-    private fun requestBatteryOptimizationExemptionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val pm = getSystemService(PowerManager::class.java) ?: return
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            runCatching {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-            }
-        }
     }
 
     inner class NativeBridge {
@@ -189,5 +182,13 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isNativeApp(): Boolean = true
+
+        @JavascriptInterface
+        fun hasLocationPermission(): Boolean = hasAnyLocationPermission()
+
+        @JavascriptInterface
+        fun requestLocationPermission() {
+            runOnUiThread { requestForegroundPermissions() }
+        }
     }
 }

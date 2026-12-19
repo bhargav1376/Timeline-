@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=62';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=63';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -64,6 +64,8 @@ const state = {
   keepSelectedPopupOpen: false,
   autoPanPopupOnce: false,
   isRebuildingOverlays: false,
+  timelineRenderLimit: 60,
+  fullViewRenderLimit: 100,
   fullViewMode: null,
   theme: 'dark',
   watchId: null,
@@ -477,11 +479,13 @@ function initLeafletOrCanvas() {
 
   const provider = getSelectedTileProvider();
 
-  state.map = L.map('map', { zoomControl: true, attributionControl: false }).setView([17.4259, 78.3264], 16);
+  state.map = L.map('map', { zoomControl: true, attributionControl: false, preferCanvas: true }).setView([17.4259, 78.3264], 16);
   state.tileLayer = L.tileLayer(provider.url, {
     maxZoom: 20,
     subdomains: provider.subdomains,
     attribution: provider.attribution,
+    keepBuffer: 4,
+    updateWhenIdle: false,
   }).addTo(state.map);
 
   state.routeLayerGroup = L.layerGroup().addTo(state.map);
@@ -740,10 +744,15 @@ function renderMapOverlays() {
         ).addTo(state.routeLayerGroup);
       }
 
-      // Subtle breadcrumb dots for tracked coordinate changes (draw selected dot on top)
+      // Subtle breadcrumb dots for tracked coordinate changes (downsampled for large tracks, selected always shown)
+      const dotStride = pathPoints.length > 220 ? Math.ceil(pathPoints.length / 220) : 1;
       let selectedDotRef = null;
-      for (const pt of pathPoints) {
+      for (let i = 0; i < pathPoints.length; i += 1) {
+        const pt = pathPoints[i];
         const isSelected = state.selectedPointId === pt.id;
+        if (dotStride > 1 && !isSelected && i !== 0 && i !== pathPoints.length - 1 && i % dotStride !== 0) {
+          continue;
+        }
         const dot = L.circleMarker([pt.lat, pt.lng], {
           radius: isSelected ? 7 : 4,
           color: isSelected ? '#ffffff' : '#1d4ed8',
@@ -1963,16 +1972,19 @@ function renderTimelineFeed() {
   }
 
   container.innerHTML = '';
+  const frag = document.createDocumentFragment();
 
   if (state.selectedPointId) {
     const selectedPt = state.points.find((p) => p.id === state.selectedPointId);
     if (selectedPt) {
-      container.appendChild(buildSelectedFixBanner(selectedPt));
+      frag.appendChild(buildSelectedFixBanner(selectedPt));
     }
   }
 
-  state.points.forEach((pt, idx) => {
-    const isLast = idx === state.points.length - 1;
+  const limit = Math.max(60, Number(state.timelineRenderLimit) || 60);
+  const visiblePoints = state.points.slice(0, limit);
+  visiblePoints.forEach((pt, idx) => {
+    const isLast = idx === visiblePoints.length - 1;
     const isSelected = state.selectedPointId === pt.id;
 
     const item = document.createElement('div');
@@ -1993,8 +2005,23 @@ function renderTimelineFeed() {
 
     item.appendChild(spine);
     item.appendChild(createTimelineCardElement(pt, idx, false));
-    container.appendChild(item);
+    frag.appendChild(item);
   });
+
+  if (state.points.length > visiblePoints.length) {
+    const remaining = state.points.length - visiblePoints.length;
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn btn-sm btn-ghost';
+    moreBtn.style.cssText = 'width:100%;margin-top:8px;justify-content:center;';
+    moreBtn.textContent = `Load More Fixes (${remaining} older)`;
+    moreBtn.addEventListener('click', () => {
+      state.timelineRenderLimit = limit + 100;
+      renderTimelineFeed();
+    });
+    frag.appendChild(moreBtn);
+  }
+  container.appendChild(frag);
 }
 
 function openFullViewModal(mode) {
@@ -2046,13 +2073,30 @@ function renderFullViewContent() {
     body.innerHTML = '<div class="empty-mini">No coordinates recorded for this view yet.</div>';
     return;
   }
+  const frag = document.createDocumentFragment();
   if (state.selectedPointId) {
     const selectedPt = state.points.find((p) => p.id === state.selectedPointId);
-    if (selectedPt) body.appendChild(buildSelectedFixBanner(selectedPt));
+    if (selectedPt) frag.appendChild(buildSelectedFixBanner(selectedPt));
   }
-  state.points.forEach((pt, idx) => {
-    body.appendChild(createTimelineCardElement(pt, idx, true));
+  const limit = Math.max(100, Number(state.fullViewRenderLimit) || 100);
+  const visiblePoints = state.points.slice(0, limit);
+  visiblePoints.forEach((pt, idx) => {
+    frag.appendChild(createTimelineCardElement(pt, idx, true));
   });
+  if (state.points.length > visiblePoints.length) {
+    const remaining = state.points.length - visiblePoints.length;
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.className = 'btn btn-sm btn-ghost';
+    moreBtn.style.cssText = 'width:100%;margin-top:8px;justify-content:center;';
+    moreBtn.textContent = `Load More (${remaining} older)`;
+    moreBtn.addEventListener('click', () => {
+      state.fullViewRenderLimit = limit + 150;
+      renderFullViewContent();
+    });
+    frag.appendChild(moreBtn);
+  }
+  body.appendChild(frag);
 }
 
 // ---------------- Pin Modal (Ask Name & Save Current Exact Lat/Lng) ----------------
@@ -2311,11 +2355,31 @@ function bindEvents() {
     state.selectedProfileColor = `linear-gradient(135deg, ${colA}, ${colB})`;
     updateProfileBadgePreview();
   });
+  function hasNativeLocationGrant() {
+    try {
+      return Boolean(window.GeoTimelineNative?.hasLocationPermission?.());
+    } catch {
+      return false;
+    }
+  }
+
   function requestLocationPermissionFromGate() {
     const btn = el('btnAllowLocationGate');
     if (!navigator.geolocation) {
       showLocationPermissionGate('denied', 'Geolocation is unavailable in this browser.');
       return;
+    }
+    if (
+      window.GeoTimelineNative &&
+      typeof window.GeoTimelineNative.hasLocationPermission === 'function' &&
+      !window.GeoTimelineNative.hasLocationPermission() &&
+      typeof window.GeoTimelineNative.requestLocationPermission === 'function'
+    ) {
+      try {
+        window.GeoTimelineNative.requestLocationPermission();
+      } catch {
+        // Fallback to standard browser prompt
+      }
     }
     if (btn) {
       btn.disabled = true;
@@ -2325,22 +2389,44 @@ function bindEvents() {
       async (position) => {
         const pos = buildGeoPosFromCoords(position);
         await handleIncomingBrowserFix(pos, { centerMap: true, forceAdopt: true });
-        startSilentBrowserGps();
+        if (state.trackingActive) startSilentBrowserGps();
         applyTrackingStatusUI();
-        if (btn) btn.disabled = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.querySelector('span').textContent = 'Allow Location Access';
+        }
         showToast('Live location enabled!');
       },
       (err) => {
-        if (btn) btn.disabled = false;
+        if (btn) {
+          btn.disabled = false;
+          btn.querySelector('span').textContent = 'Allow Location Access';
+        }
+        if (hasNativeLocationGrant() && (!err || err.code !== 1)) {
+          state.locationPermissionState = 'granted';
+          hideLocationPermissionGate();
+          if (state.trackingActive) startSilentBrowserGps();
+          applyTrackingStatusUI();
+          showToast('Waiting for GPS satellite fix…');
+          return;
+        }
         const msg =
           err && err.code === 1
-            ? 'Location access was blocked. Allow Location in your browser settings and enable Phone GPS to proceed.'
+            ? 'Location access was blocked. Allow Location in your app/browser settings and enable Phone GPS to proceed.'
             : 'Unable to read GPS signal. Turn on Phone Location / High-Accuracy GPS and tap Retry.';
         showLocationPermissionGate('denied', msg);
       },
-      { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 }
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
   }
+
+  window.__onNativeLocationGranted = async () => {
+    state.locationPermissionState = 'granted';
+    hideLocationPermissionGate();
+    await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+    if (state.trackingActive) startSilentBrowserGps();
+    applyTrackingStatusUI();
+  };
 
   el('btnAllowLocationGate')?.addEventListener('click', requestLocationPermissionFromGate);
 
@@ -3166,6 +3252,16 @@ async function tryAutoStartBrowserGps() {
     return;
   }
 
+  const nativeGranted = Boolean(window.GeoTimelineNative?.hasLocationPermission?.());
+  if (nativeGranted) {
+    state.locationPermissionState = 'granted';
+    hideLocationPermissionGate();
+    await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+    if (state.trackingActive) startSilentBrowserGps();
+    applyTrackingStatusUI();
+    return;
+  }
+
   if (navigator.permissions) {
     try {
       const perm = await navigator.permissions.query({ name: 'geolocation' });
@@ -3174,40 +3270,43 @@ async function tryAutoStartBrowserGps() {
         perm._geoListenerAttached = true;
         perm.onchange = async () => {
           state.locationPermissionState = perm.state;
-          if (perm.state !== 'granted') {
+          if (perm.state !== 'granted' && !window.GeoTimelineNative?.hasLocationPermission?.()) {
             stopSilentBrowserGps();
             showLocationPermissionGate(perm.state === 'denied' ? 'denied' : 'prompt');
             applyTrackingStatusUI();
           } else {
             hideLocationPermissionGate();
             await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
-            startSilentBrowserGps();
+            if (state.trackingActive) startSilentBrowserGps();
             applyTrackingStatusUI();
           }
         };
       }
 
-      if (perm.state !== 'granted') {
-        showLocationPermissionGate(perm.state === 'denied' ? 'denied' : 'prompt');
+      if (perm.state === 'granted') {
+        hideLocationPermissionGate();
+        await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
+        if (state.trackingActive) startSilentBrowserGps();
+        applyTrackingStatusUI();
         return;
       }
 
-      hideLocationPermissionGate();
-      await captureImmediateGpsFix({ centerMap: true, forceAdopt: true });
-      if (state.trackingActive) startSilentBrowserGps();
-      applyTrackingStatusUI();
-      return;
+      if (perm.state === 'denied') {
+        showLocationPermissionGate('denied');
+        return;
+      }
+      // On 'prompt' (common in Android WebView even when OS granted), test silently first before blocking UI
     } catch {
       // Fallback when Permissions API cannot query geolocation
     }
   }
 
   const pos = await captureImmediateGpsFix({ centerMap: true, forceAdopt: true, enforceGateOnDeny: true });
-  if (pos && state.trackingActive) {
-    startSilentBrowserGps();
+  if (pos) {
+    if (state.trackingActive) startSilentBrowserGps();
     applyTrackingStatusUI();
-  } else if (!pos && state.locationPermissionState !== 'granted') {
-    showLocationPermissionGate('prompt');
+  } else if (state.locationPermissionState !== 'granted' && !window.GeoTimelineNative?.hasLocationPermission?.()) {
+    showLocationPermissionGate(state.locationPermissionState === 'denied' ? 'denied' : 'prompt');
   }
 }
 
@@ -4609,8 +4708,8 @@ function dismissLaunchSplash() {
   el('btnSkipLaunchSplash')?.addEventListener('click', dismissLaunchSplash);
   const skipRevealTimer = setTimeout(() => {
     el('btnSkipLaunchSplash')?.classList.add('is-visible');
-  }, isSplashPreview ? 1200 : 2500);
-  const safetyDismissTimer = isSplashPreview ? 0 : setTimeout(dismissLaunchSplash, 8500);
+  }, isSplashPreview ? 900 : 1400);
+  const safetyDismissTimer = isSplashPreview ? 0 : setTimeout(dismissLaunchSplash, 5500);
 
   if (isSplashPreview) {
     updateLaunchSplash('Finding live GPS location & syncing timeline…', 45);
@@ -4688,26 +4787,28 @@ function dismissLaunchSplash() {
   if (state.trackerSettings?.mapLayer && el('leafletLayerSelect')) {
     el('leafletLayerSelect').value = state.trackerSettings.mapLayer;
   }
-  updateLaunchSplash('Preparing live map & radar…', 46);
-  await initMap();
-  const ok = await verifyUserPromise;
+  updateLaunchSplash('Preparing live map & syncing account…', 55);
+  const timelineKickoff = loadTimeline(false);
+  const trackingKickoff = syncTrackingStateFromServer();
+  const gpsKickoff = tryAutoStartBrowserGps();
+  const [, ok] = await Promise.all([initMap(), verifyUserPromise]);
   if (ok === false) {
     clearTimeout(skipRevealTimer);
     clearTimeout(safetyDismissTimer);
     return;
   }
 
-  updateLaunchSplash('Finding live GPS location & timeline…', 72);
+  updateLaunchSplash('Finding live GPS location & timeline…', 80);
   await Promise.allSettled([
-    syncTrackingStateFromServer(),
-    tryAutoStartBrowserGps(),
-    loadTimeline(false),
+    trackingKickoff,
+    gpsKickoff,
+    timelineKickoff,
   ]);
   if (!state.livePosition) await syncServerLatestFix();
 
   updateLaunchSplash('Location & timeline ready!', 100);
   const elapsed = Date.now() - splashStartedAt;
-  const remainingIntroMs = Math.max(0, 2750 - elapsed);
+  const remainingIntroMs = Math.max(0, 1200 - elapsed);
   setTimeout(() => {
     clearTimeout(skipRevealTimer);
     clearTimeout(safetyDismissTimer);
@@ -4715,6 +4816,17 @@ function dismissLaunchSplash() {
   }, remainingIntroMs);
 
   restartTrackerPollTimer();
+
+  let focusSyncAt = 0;
+  const quickCatchup = () => {
+    const now = Date.now();
+    if (now - focusSyncAt < 900) return;
+    focusSyncAt = now;
+    syncTrackingStateFromServer();
+    loadTimeline(true);
+  };
+  window.addEventListener('focus', quickCatchup);
+  window.addEventListener('online', quickCatchup);
 
   initBackgroundResilience({
     getLatestPoint: () =>

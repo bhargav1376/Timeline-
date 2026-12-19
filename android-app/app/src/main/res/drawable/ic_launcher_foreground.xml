@@ -1,37 +1,110 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="192"
     android:viewportHeight="192">
-    <!-- Outer radar circle -->
+
+    <!-- 3D Glossy Top-Left Glass Highlight -->
+    <path android:pathData="M0,0 L192,0 L192,76 C140,56 54,58 0,94 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="20"
+                android:startY="8"
+                android:endX="150"
+                android:endY="94"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#2EFFFFFF" />
+                <item android:offset="1.0" android:color="#05FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3D Ambient Cyan Glow Halo behind Pin -->
+    <path android:pathData="M96,34 A62,62 0 1,1 95.9,34 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="96"
+                android:centerY="96"
+                android:gradientRadius="62"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#4038BDF8" />
+                <item android:offset="0.65" android:color="#1A10B981" />
+                <item android:offset="1.0" android:color="#000EA5E9" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer Concentric Radar Ring -->
     <path
         android:pathData="M96,32 A64,64 0 1,1 95.9,32 Z"
         android:strokeWidth="3"
-        android:strokeColor="#4738BDF8"
+        android:strokeColor="#5C7DD3FC"
         android:fillColor="#00000000" />
-    <!-- Inner emerald radar ring -->
+
+    <!-- Inner Emerald Orbital Ring -->
     <path
         android:pathData="M96,50 A46,46 0 1,1 95.9,50 Z"
-        android:strokeWidth="4"
-        android:strokeColor="#8C34D399"
+        android:strokeWidth="3.8"
+        android:strokeColor="#9934D399"
         android:fillColor="#00000000" />
-    <!-- Crosshair ticks -->
+
+    <!-- Precision Crosshair Ticks -->
     <path
         android:pathData="M96,24 L96,38 M96,154 L96,168 M24,96 L38,96 M154,96 L168,96"
         android:strokeWidth="4"
         android:strokeLineCap="round"
-        android:strokeColor="#73FFFFFF" />
-    <!-- Location pin -->
+        android:strokeColor="#80E0F2FE" />
+
+    <!-- 3D Drop Shadow under Sculpted Pin -->
     <path
-        android:pathData="M96,146 C96,146 58,112 58,84 C58,63 75,46 96,46 C117,46 134,63 134,84 C134,112 96,146 96,146 Z"
-        android:fillColor="#F0F9FF" />
-    <!-- Beacon circle -->
+        android:pathData="M99,153 C99,153 60,118 60,89 C60,67 77,50 99,50 C121,50 138,67 138,89 C138,118 99,153 99,153 Z"
+        android:fillColor="#55020617" />
+
+    <!-- 3D Beveled Cyan Underside Rim of Pin -->
     <path
-        android:pathData="M96,68 A16,16 0 1,1 95.9,68 Z"
-        android:fillColor="#10B981" />
-    <!-- Center core -->
+        android:pathData="M96,148 C96,148 56,113 56,85 C56,63 74,45 96,45 C118,45 136,63 136,85 C136,113 96,148 96,148 Z"
+        android:fillColor="#7DD3FC" />
+
+    <!-- 3D Main Sculpted Pin Body with Specular Cyan Gradient -->
+    <path android:pathData="M96,145 C96,145 58,111 58,84 C58,63 75,46 96,46 C117,46 134,63 134,84 C134,111 96,145 96,145 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="68"
+                android:startY="48"
+                android:endX="124"
+                android:endY="138"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.55" android:color="#E0F2FE" />
+                <item android:offset="1.0" android:color="#93C5FD" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3D Recessed Emerald-Teal Beacon Socket -->
     <path
-        android:pathData="M96,78 A6,6 0 1,1 95.9,78 Z"
+        android:pathData="M96,65 A19,19 0 1,1 95.9,65 Z"
+        android:fillColor="#0F766E" />
+
+    <!-- 3D Glowing Emerald-Cyan Core -->
+    <path android:pathData="M96,67 A17,17 0 1,1 95.9,67 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="91"
+                android:centerY="79"
+                android:gradientRadius="18"
+                android:type="radial">
+                <item android:offset="0.0" android:color="#6EE7B7" />
+                <item android:offset="0.55" android:color="#10B981" />
+                <item android:offset="1.0" android:color="#0284C7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 3D Specular Core Dot -->
+    <path
+        android:pathData="M96,77.5 A6.5,6.5 0 1,1 95.9,77.5 Z"
         android:fillColor="#FFFFFF" />
 </vector>

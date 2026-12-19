@@ -32,11 +32,16 @@ import java.util.concurrent.TimeUnit
 class LocationTrackingService : Service(), LocationListener {
 
     private var locationManager: LocationManager? = null
-    private var wakeLock: PowerManager.WakeLock? = null
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
     private var tickFuture: ScheduledFuture<*>? = null
     @Volatile
     private var latestLocation: Location? = null
+    @Volatile
+    private var lastUploadedLocation: Location? = null
+    @Volatile
+    private var lastUploadedAtMs: Long = 0L
+    @Volatile
+    private var lastAppliedInteractive: Boolean = true
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -44,11 +49,6 @@ class LocationTrackingService : Service(), LocationListener {
         super.onCreate()
         createChannel()
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GeoTimeline::BgGpsLock").apply {
-            setReferenceCounted(false)
-            acquire(12 * 60 * 60 * 1000L)
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -98,20 +98,35 @@ class LocationTrackingService : Service(), LocationListener {
         am.setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
     }
 
+    private fun isDeviceInteractive(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
+        return pm.isInteractive
+    }
+
     private fun startLocationUpdates(intervalSec: Int) {
         val lm = locationManager ?: return
         val hasFine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!hasFine && !hasCoarse) return
 
+        val interactive = isDeviceInteractive()
+        lastAppliedInteractive = interactive
+        // Battery-optimized cadence: adaptive distance filter + relaxed polling when screen is off
+        val gpsMinMs = if (interactive) {
+            (intervalSec.coerceIn(1, 3600) * 1000L).coerceAtLeast(3000L)
+        } else {
+            (intervalSec.coerceIn(1, 3600) * 1000L).coerceAtLeast(15000L)
+        }
+        val gpsMinDistM = if (interactive) 3f else 12f
+        val netMinMs = gpsMinMs.coerceAtLeast(30000L)
+
         try {
             lm.removeUpdates(this)
-            val minMs = (intervalSec.coerceIn(1, 30) * 1000L).coerceAtMost(5000L)
             if (lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, minMs, 0f, this, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, gpsMinMs, gpsMinDistM, this, Looper.getMainLooper())
             }
             if (lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, minMs, 0f, this, Looper.getMainLooper())
+                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, netMinMs, 15f, this, Looper.getMainLooper())
             }
             val lastGps = lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
             val lastNet = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
@@ -123,15 +138,22 @@ class LocationTrackingService : Service(), LocationListener {
 
     private fun scheduleExactTicker(intervalSec: Int) {
         tickFuture?.cancel(false)
-        val period = intervalSec.coerceIn(1, 3600).toLong()
-        tickFuture = scheduler.scheduleAtFixedRate({
+        val period = intervalSec.coerceIn(1, 3600).toLong().coerceAtLeast(5L)
+        tickFuture = scheduler.scheduleWithFixedDelay({
             runCatching { emitCurrentFix() }
-        }, 1L, period, TimeUnit.SECONDS)
+        }, 2L, period, TimeUnit.SECONDS)
     }
 
     private fun emitCurrentFix() {
         val session = SessionStore.load(this)
         if (!session.trackingActive || session.userId.isBlank()) return
+
+        // Dynamically re-tune hardware listener when screen wakes/sleeps to save battery
+        val interactive = isDeviceInteractive()
+        if (interactive != lastAppliedInteractive) {
+            startLocationUpdates(session.trackIntervalSec)
+        }
+
         val lm = locationManager
         var loc = latestLocation
         if (lm != null) {
@@ -141,6 +163,14 @@ class LocationTrackingService : Service(), LocationListener {
         }
         val fix = loc ?: return
         latestLocation = fix
+
+        // Skip redundant network uploads if stationary (< 4m move and uploaded within last 30s)
+        val nowMs = System.currentTimeMillis()
+        val prevUp = lastUploadedLocation
+        val heartbeatMs = (session.trackIntervalSec.coerceIn(1, 3600) * 1000L).coerceAtLeast(if (interactive) 12000L else 45000L)
+        if (prevUp != null && prevUp.distanceTo(fix) < 4f && (nowMs - lastUploadedAtMs) < heartbeatMs) {
+            return
+        }
 
         val body = JSONObject().apply {
             put("lat", fix.latitude)
@@ -171,6 +201,8 @@ class LocationTrackingService : Service(), LocationListener {
             }
             val code = conn.responseCode
             if (code in 200..299) {
+                lastUploadedLocation = fix
+                lastUploadedAtMs = nowMs
                 val txt = conn.inputStream.bufferedReader().use { it.readText() }
                 if (txt.contains("\"paused\":true")) {
                     stopTrackingAndSelf()
@@ -201,7 +233,6 @@ class LocationTrackingService : Service(), LocationListener {
     private fun stopTrackingAndSelf() {
         tickFuture?.cancel(true)
         runCatching { locationManager?.removeUpdates(this) }
-        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -210,7 +241,6 @@ class LocationTrackingService : Service(), LocationListener {
         tickFuture?.cancel(true)
         scheduler.shutdownNow()
         runCatching { locationManager?.removeUpdates(this) }
-        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         super.onDestroy()
     }
 
@@ -237,8 +267,8 @@ class LocationTrackingService : Service(), LocationListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("GeoTimeline • Active (${session.trackIntervalSec}s)")
-            .setContentText("Recording exact GPS timeline for ${session.userName.ifBlank { "your account" }}")
+            .setContentTitle("GeoTimeline • Active")
+            .setContentText("Recording timeline for ${session.userName.ifBlank { "your account" }}")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
             .setSilent(true)

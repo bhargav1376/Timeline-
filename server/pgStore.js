@@ -97,6 +97,14 @@ class PgTimelineAdapter {
     return this.schemaReadyPromise;
   }
 
+  async getStoreRev() {
+    await this.ensureSchema();
+    const res = await this.pool.query(
+      "SELECT (value->>'rev') AS rev FROM gt_meta WHERE key = 'store_rev' LIMIT 1"
+    );
+    return res.rows[0]?.rev ? String(res.rows[0].rev) : '';
+  }
+
   async loadAllData() {
     await this.ensureSchema();
     const [usersRes, pointsRes, pinsRes, placesRes, metaRes] = await Promise.all([
@@ -175,6 +183,7 @@ class PgTimelineAdapter {
     let hostUserId = '';
     let deletedUserIds = [];
     let trackingByUser = {};
+    let storeRev = '';
     const layouts = {};
     for (const r of metaRes.rows) {
       if (r.key === 'host_user_id' && typeof r.value?.id === 'string') {
@@ -183,6 +192,8 @@ class PgTimelineAdapter {
         deletedUserIds = r.value.ids;
       } else if (r.key === 'tracking_by_user' && r.value && typeof r.value === 'object') {
         trackingByUser = r.value;
+      } else if (r.key === 'store_rev' && r.value?.rev != null) {
+        storeRev = String(r.value.rev);
       } else if (r.key && r.key.startsWith('layout_') && r.value && typeof r.value === 'object') {
         layouts[r.key.slice('layout_'.length)] = r.value;
       }
@@ -197,6 +208,7 @@ class PgTimelineAdapter {
       trackingByUser,
       deletedUserIds,
       layouts,
+      storeRev,
     };
   }
 
@@ -391,7 +403,14 @@ class PgTimelineAdapter {
       if (pendingPoints.length > 0) {
         await this._flushPointBatch(client, pendingPoints);
       }
+      const nextRev = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      await client.query(
+        `INSERT INTO gt_meta (key, value) VALUES ('store_rev', $1::jsonb)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [JSON.stringify({ rev: nextRev })]
+      );
       await client.query('COMMIT');
+      return nextRev;
     } catch (err) {
       await client.query('ROLLBACK').catch(() => { });
       throw err;
