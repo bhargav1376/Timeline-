@@ -12,13 +12,13 @@ function readLayoutPrefs(storageKey, defaults) {
       const zones =
         raw.zones && typeof raw.zones === 'object'
           ? {
-              left: Array.isArray(raw.zones.left) ? raw.zones.left : [...defaults.zones.left],
-              right: Array.isArray(raw.zones.right) ? raw.zones.right : [...defaults.zones.right],
-            }
+            left: Array.isArray(raw.zones.left) ? raw.zones.left : [...defaults.zones.left],
+            right: Array.isArray(raw.zones.right) ? raw.zones.right : [...defaults.zones.right],
+          }
           : {
-              left: legacyOrder ? [...legacyOrder] : [...defaults.zones.left],
-              right: [...defaults.zones.right],
-            };
+            left: legacyOrder ? [...legacyOrder] : [...defaults.zones.left],
+            right: [...defaults.zones.right],
+          };
       return {
         dock: typeof raw.dock === 'string' ? raw.dock : defaults.dock,
         controlsCorner: typeof raw.controlsCorner === 'string' ? raw.controlsCorner : defaults.controlsCorner,
@@ -187,9 +187,9 @@ export function initLayoutDesigner({
 
   const zonesList = rightContainer
     ? [
-        { name: 'left', el: leftContainer },
-        { name: 'right', el: rightContainer },
-      ]
+      { name: 'left', el: leftContainer },
+      { name: 'right', el: rightContainer },
+    ]
     : [{ name: 'left', el: leftContainer }];
 
   const getZoneItems = (zoneEl) =>
@@ -810,9 +810,9 @@ export function initLayoutDesigner({
       zones:
         serverLayout.zones && typeof serverLayout.zones === 'object'
           ? {
-              left: Array.isArray(serverLayout.zones.left) ? serverLayout.zones.left : [...defaultLeftOrder],
-              right: Array.isArray(serverLayout.zones.right) ? serverLayout.zones.right : [...defaultRightOrder],
-            }
+            left: Array.isArray(serverLayout.zones.left) ? serverLayout.zones.left : [...defaultLeftOrder],
+            right: Array.isArray(serverLayout.zones.right) ? serverLayout.zones.right : [...defaultRightOrder],
+          }
           : { left: [...defaultLeftOrder], right: [...defaultRightOrder] },
       hidden: Array.isArray(serverLayout.hidden) ? serverLayout.hidden : [],
       heroSwap: serverLayout.heroSwap !== undefined ? Boolean(serverLayout.heroSwap) : false,

@@ -1,6 +1,6 @@
 /* global L, google */
 import { queuePendingPoint, initBackgroundResilience } from './bg-tracker.js';
-import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=60';
+import { initLayoutDesigner, initDualSidebarResizers } from './layout-designer.js?v=62';
 
 const CATEGORY_ICONS = {
   pin: '📍',
@@ -188,7 +188,7 @@ function restartTrackerPollTimer() {
   const pollMs = getTrackerPollIntervalMs();
   state.pollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible') return;
-    loadTimeline(true).catch(() => {});
+    loadTimeline(true).catch(() => { });
   }, pollMs);
 }
 
@@ -981,7 +981,7 @@ async function updateLiveHud(pos, statusLabel = 'Live Auto-Track', forceAdopt = 
       } else if (el('detailAlt')) {
         el('detailAlt').textContent = 'Unavailable';
       }
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   if (pos.address) {
@@ -1165,7 +1165,7 @@ async function recordPosPoint(pos, { exactTick = true } = {}) {
       }
       return loadTimeline(true);
     })
-    .catch(() => {});
+    .catch(() => { });
 }
 
 async function handleIncomingBrowserFix(pos, { centerMap = false, forceAdopt = false } = {}) {
@@ -3733,29 +3733,41 @@ function initPwaSupport() {
       swReloaded = true;
       window.location.reload();
     });
-    navigator.serviceWorker.register('/sw.js').then((reg) => reg.update().catch(() => {})).catch(() => { });
+    navigator.serviceWorker.register('/sw.js').then((reg) => reg.update().catch(() => { })).catch(() => { });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     state.deferredInstallPrompt = e;
     el('btnInstallApp')?.classList.remove('hidden');
+    el('btnTrackerWebInstall')?.classList.remove('hidden');
   });
   window.addEventListener('appinstalled', () => {
     state.deferredInstallPrompt = null;
+    el('btnTrackerWebInstall')?.classList.add('hidden');
     showToast('GeoTimeline installed as app!');
+  });
+  el('btnTrackerWebInstall')?.addEventListener('click', async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    const result = await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    el('btnTrackerWebInstall')?.classList.add('hidden');
+    el('installHelpModal')?.classList.add('hidden');
+    if (result.outcome === 'accepted') {
+      showToast('Installing GeoTimeline…');
+    }
+  });
+  el('btnDownloadTrackerApk')?.addEventListener('click', () => {
+    showToast('Downloading GeoTimeline.apk… Open the file once complete to install.');
   });
 }
 
 async function triggerAppInstall() {
-  if (state.deferredInstallPrompt) {
-    state.deferredInstallPrompt.prompt();
-    const result = await state.deferredInstallPrompt.userChoice;
-    state.deferredInstallPrompt = null;
-    if (result.outcome === 'accepted') {
-      showToast('Installing GeoTimeline…');
-    }
+  if (window.GeoTimelineNative) {
+    showToast('Running inside GeoTimeline Native App!');
     return;
   }
+  el('btnTrackerWebInstall')?.classList.toggle('hidden', !state.deferredInstallPrompt);
   el('installHelpModal').classList.remove('hidden');
 }
 

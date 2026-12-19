@@ -654,16 +654,16 @@ function createAppHandler(options = {}) {
             settings: state.settings,
             user: state.user
               ? {
-                  id: state.user.id,
-                  userCode: state.user.userCode,
-                  name: state.user.name,
-                  contact: state.user.contact || '',
-                  avatarColor: state.user.avatarColor || '#2563eb',
-                  trackingActive: state.active,
-                  trackIntervalSec: state.trackIntervalSec,
-                  settings: state.settings,
-                  updatedAt: state.user.updatedAt,
-                }
+                id: state.user.id,
+                userCode: state.user.userCode,
+                name: state.user.name,
+                contact: state.user.contact || '',
+                avatarColor: state.user.avatarColor || '#2563eb',
+                trackingActive: state.active,
+                trackIntervalSec: state.trackIntervalSec,
+                settings: state.settings,
+                updatedAt: state.user.updatedAt,
+              }
               : null,
             persistent: storage.isPersistentMode(),
           });
@@ -1163,21 +1163,21 @@ function createAppHandler(options = {}) {
           const trackState = userIdFilter ? storage.getUserTrackingState(userIdFilter) : null;
           const trackingPayload = trackState
             ? {
-                trackingActive: trackState.active,
-                trackIntervalSec: trackState.trackIntervalSec,
-                settings: trackState.settings,
-                user: trackState.user
-                  ? {
-                      id: trackState.user.id,
-                      userCode: trackState.user.userCode,
-                      name: trackState.user.name,
-                      contact: trackState.user.contact || '',
-                      avatarColor: trackState.user.avatarColor || '#2563eb',
-                      trackIntervalSec: trackState.trackIntervalSec,
-                      settings: trackState.settings,
-                    }
-                  : null,
-              }
+              trackingActive: trackState.active,
+              trackIntervalSec: trackState.trackIntervalSec,
+              settings: trackState.settings,
+              user: trackState.user
+                ? {
+                  id: trackState.user.id,
+                  userCode: trackState.user.userCode,
+                  name: trackState.user.name,
+                  contact: trackState.user.contact || '',
+                  avatarColor: trackState.user.avatarColor || '#2563eb',
+                  trackIntervalSec: trackState.trackIntervalSec,
+                  settings: trackState.settings,
+                }
+                : null,
+            }
             : { trackingActive: true };
 
           // Delta check for low-network silent polling
@@ -1437,13 +1437,15 @@ function createAppHandler(options = {}) {
         }
         const ext = path.extname(filePath).toLowerCase();
         const isDynamicShell = ['.html', '.js', '.css'].includes(ext);
+        const isApkDownload = ext === '.apk';
         sendCompressed(
           req,
           res,
           200,
           {
             'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-            ...(isDynamicShell ? { 'Cache-Control': 'no-cache, must-revalidate' } : {}),
+            ...(isDynamicShell || isApkDownload ? { 'Cache-Control': 'no-cache, must-revalidate' } : {}),
+            ...(isApkDownload ? { 'Content-Disposition': `attachment; filename="${path.basename(filePath)}"` } : {}),
           },
           content
         );

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,13 +12,10 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    crossorigin=""
-  />
-  <link rel="stylesheet" href="/styles.css?v=60" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="/styles.css?v=62" />
 </head>
+
 <body>
   <!-- Animated 3D Logo & Live City-Aware Single Green->Blue->Yellow S-Curve Launch Splash -->
   <div class="launch-splash" id="appLaunchSplash" role="status" aria-live="polite" aria-label="Loading GeoTimeline">
@@ -37,44 +35,45 @@
             <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.96" />
           </linearGradient>
           <mask id="sCurveRevealMask" maskUnits="userSpaceOnUse" x="-20" y="-20" width="440" height="840">
-            <path
-              class="scurve-mask-path"
-              pathLength="1000"
-              d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636"
-            />
+            <path class="scurve-mask-path" pathLength="1000"
+              d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636" />
           </mask>
         </defs>
 
-        <path
-          class="scurve-guide"
-          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636"
-        />
-        <path
-          class="scurve-active-dash"
-          mask="url(#sCurveRevealMask)"
-          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636"
-        />
+        <path class="scurve-guide"
+          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636" />
+        <path class="scurve-active-dash" mask="url(#sCurveRevealMask)"
+          d="M 64 60 C 145 70, 224 88, 290 138 C 358 190, 376 280, 344 350 C 314 400, 252 406, 200 410 C 110 418, 12 460, 22 560 C 26 620, 96 696, 200 696 C 272 696, 314 672, 334 636" />
       </svg>
 
       <!-- Top Green -> Blue Stops -->
       <div class="ambient-spot sp-1 is-green">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot1">Bachupally</span>
       </div>
       <div class="ambient-spot sp-2 is-blue">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot2">KPHP</span>
       </div>
       <div class="ambient-spot sp-3 is-blue">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot3">Miyapur</span>
       </div>
@@ -83,7 +82,10 @@
       <div class="ambient-spot sp-center is-blue">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot4">HITEC City</span>
       </div>
@@ -92,21 +94,30 @@
       <div class="ambient-spot sp-4 is-yellow">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot5">Gachibowli</span>
       </div>
       <div class="ambient-spot sp-5 is-yellow">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot6">Nanakramguda</span>
       </div>
       <div class="ambient-spot sp-6 is-yellow">
         <span class="ambient-pin-pulse"></span>
         <span class="ambient-pin-mark">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path
+              d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z" />
+          </svg>
         </span>
         <span class="ambient-pin-text" id="ambSpot7">Madhapur</span>
       </div>
@@ -116,12 +127,13 @@
         <div class="left-beacon-orb">
           <span class="left-beacon-ring"></span>
           <span class="left-beacon-ring r2"></span>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a8 8 0 0 0 0-6"/>
-            <path d="M4.6 9a8 8 0 0 0 0 6"/>
-            <path d="M16.2 12.8a4 4 0 0 0 0-1.6"/>
-            <path d="M7.8 11.2a4 4 0 0 0 0 1.6"/>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a8 8 0 0 0 0-6" />
+            <path d="M4.6 9a8 8 0 0 0 0 6" />
+            <path d="M16.2 12.8a4 4 0 0 0 0-1.6" />
+            <path d="M7.8 11.2a4 4 0 0 0 0 1.6" />
           </svg>
         </div>
         <span class="left-beacon-title" id="splashLeftCityTag">BACHUPALLY • LIVE</span>
@@ -160,9 +172,10 @@
       <div class="brand" id="trackerSecretBrand" title="GeoTimeline">
         <div class="brand-icon animated-logo" aria-hidden="true">
           <span class="logo-orbit"></span>
-          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
-            <circle cx="12" cy="9.5" r="2.5"/>
+          <svg class="logo-pin" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.2">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z" />
+            <circle cx="12" cy="9.5" r="2.5" />
           </svg>
         </div>
         <div class="brand-text">
@@ -173,14 +186,8 @@
 
       <!-- Exact Live Coordinates HUD -->
       <div class="live-hud" id="liveHud">
-        <a
-          class="gps-status active"
-          id="gpsStatusBadge"
-          href="#"
-          target="_blank"
-          rel="noopener"
-          title="Click to open Live GPS coordinates in Google Maps"
-        >
+        <a class="gps-status active" id="gpsStatusBadge" href="#" target="_blank" rel="noopener"
+          title="Click to open Live GPS coordinates in Google Maps">
           <span class="pulse-dot"></span>
           <span id="gpsStatusText">Live GPS</span>
           <span class="gps-status-arrow" aria-hidden="true">↗</span>
@@ -206,14 +213,17 @@
 
       <!-- Date Switcher -->
       <div class="date-nav">
-        <button type="button" class="btn btn-icon" id="btnPrevDay" title="Previous day" aria-label="Previous day">‹</button>
+        <button type="button" class="btn btn-icon" id="btnPrevDay" title="Previous day"
+          aria-label="Previous day">‹</button>
         <div class="date-input-wrap">
           <input type="date" id="datePicker" aria-label="Select timeline date" />
           <span class="date-all-overlay hidden" id="dateAllOverlay">All Days</span>
         </div>
         <button type="button" class="btn btn-icon" id="btnNextDay" title="Next day" aria-label="Next day">›</button>
-        <button type="button" class="btn btn-sm btn-all-days is-active" id="btnTodayDay" title="Jump to today's timeline">Today</button>
-        <button type="button" class="btn btn-sm btn-all-days" id="btnAllDays" title="View all recorded days">All</button>
+        <button type="button" class="btn btn-sm btn-all-days is-active" id="btnTodayDay"
+          title="Jump to today's timeline">Today</button>
+        <button type="button" class="btn btn-sm btn-all-days" id="btnAllDays"
+          title="View all recorded days">All</button>
       </div>
 
       <!-- Theme, Profile, Settings, Install App & Export Actions -->
@@ -223,14 +233,8 @@
           <span id="profileNameChip">Profile</span>
         </button>
 
-        <button
-          type="button"
-          class="admin-menu-toggle tracker-menu-toggle"
-          id="trackerMenuToggle"
-          aria-label="Open header menu"
-          aria-expanded="false"
-          aria-controls="trackerMenuDropdown"
-        >
+        <button type="button" class="admin-menu-toggle tracker-menu-toggle" id="trackerMenuToggle"
+          aria-label="Open header menu" aria-expanded="false" aria-controls="trackerMenuDropdown">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
             stroke-linecap="round" aria-hidden="true">
             <line x1="3" y1="6" x2="21" y2="6" />
@@ -240,15 +244,19 @@
         </button>
 
         <div class="tracker-menu-dropdown" id="trackerMenuDropdown">
-          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerSettings" title="Workspace &amp; Battery Settings">⚙ Settings</button>
-          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerLayout" title="Customize your workspace layout" aria-pressed="false">⊞ Layout</button>
-          <button class="btn btn-sm btn-install btn-install-highlight" id="btnInstallApp" title="Download / Install GeoTimeline as an App">
+          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerSettings"
+            title="Workspace &amp; Battery Settings">⚙ Settings</button>
+          <button type="button" class="btn btn-sm btn-ghost" id="btnTrackerLayout"
+            title="Customize your workspace layout" aria-pressed="false">⊞ Layout</button>
+          <button class="btn btn-sm btn-install btn-install-highlight" id="btnInstallApp"
+            title="Download / Install GeoTimeline as an App">
             <span class="install-arrow" aria-hidden="true">⬇</span>
             <span>App</span>
           </button>
           <button class="btn btn-sm btn-ghost" id="btnThemeToggle" title="Toggle Dark/Light theme">☀ Light</button>
           <div class="dropdown">
-            <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false" aria-controls="exportDropdown">Export ▾</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btnExportMenu" aria-expanded="false"
+              aria-controls="exportDropdown">Export ▾</button>
             <div class="dropdown-menu" id="exportDropdown">
               <button type="button" data-export="excel">Export Excel (.xls)</button>
               <button type="button" data-export="csv">Export CSV (.csv)</button>
@@ -258,7 +266,8 @@
               <button type="button" data-export="kml">Export KML (.kml)</button>
             </div>
           </div>
-          <button type="button" class="btn btn-sm btn-danger hidden" id="btnTrackerLogout" title="Logout and return to Home">Logout</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" id="btnTrackerLogout"
+            title="Logout and return to Home">Logout</button>
         </div>
       </div>
     </header>
@@ -266,21 +275,19 @@
     <!-- Main Split Layout -->
     <main class="workspace">
       <!-- Left Sidebar -->
-      <aside class="sidebar sidebar-left" id="trackerSidebar" data-layout-zone="left" data-drop-hint="Drop widgets here for Left side">
+      <aside class="sidebar sidebar-left" id="trackerSidebar" data-layout-zone="left"
+        data-drop-hint="Drop widgets here for Left side">
         <!-- Always-On Live Coordinate Card -->
-        <section class="card tracker-card" data-layout-item="live" data-layout-label="Live Exact Location" data-layout-required="true">
+        <section class="card tracker-card" data-layout-item="live" data-layout-label="Live Exact Location"
+          data-layout-required="true">
           <div class="tracker-header">
             <div class="live-pill-title">
               <span class="pulse-dot-inline" id="trackerPulseDot"></span>
               <h2>Live Exact Location</h2>
             </div>
             <div class="tracker-header-right">
-              <button
-                type="button"
-                class="btn-track-toggle is-running"
-                id="btnToggleTracking"
-                title="Stop or start automatic live GPS tracking"
-              >
+              <button type="button" class="btn-track-toggle is-running" id="btnToggleTracking"
+                title="Stop or start automatic live GPS tracking">
                 ⏹ Stop
               </button>
               <span class="tiny-meta" id="lastFixTime">Waiting for fix…</span>
@@ -295,14 +302,8 @@
           </div>
 
           <!-- Direct Lat, Lng Button -> Opens Directly in Google Maps -->
-          <a
-            id="btnLiveLatLngMaps"
-            class="coord-open-btn disabled"
-            href="#"
-            target="_blank"
-            rel="noopener"
-            title="Click to open your exact lat, lng directly in Google Maps"
-          >
+          <a id="btnLiveLatLngMaps" class="coord-open-btn disabled" href="#" target="_blank" rel="noopener"
+            title="Click to open your exact lat, lng directly in Google Maps">
             <span class="coord-open-main" id="liveLatLngBtnText">Waiting for coordinates…</span>
             <span class="coord-open-tag">Open Maps ↗</span>
           </a>
@@ -312,7 +313,8 @@
             <button class="btn btn-accent" id="btnPinLocation">
               📌 Pin Location
             </button>
-            <button class="btn btn-ghost" id="btnRefineGps" title="Request highest-accuracy GPS fix from browser & Windows">
+            <button class="btn btn-ghost" id="btnRefineGps"
+              title="Request highest-accuracy GPS fix from browser & Windows">
               🎯 Refine GPS
             </button>
           </div>
@@ -340,7 +342,8 @@
             <h3>Pinned Locations</h3>
             <div class="feed-header-right">
               <span class="tiny-meta">Click to highlight • Maps ↗</span>
-              <button type="button" class="mini-btn" id="btnExpandPins" title="View Pinned Locations in full screen">⛶ Full</button>
+              <button type="button" class="mini-btn" id="btnExpandPins" title="View Pinned Locations in full screen">⛶
+                Full</button>
             </div>
           </div>
           <div class="pins-list" id="pinsList">
@@ -349,13 +352,16 @@
         </section>
 
         <!-- Chronological Coordinate Timeline (Select any lat, lng) -->
-        <section class="timeline-feed-wrap" data-layout-item="timeline" data-layout-label="Coordinate Timeline" data-layout-required="true">
+        <section class="timeline-feed-wrap" data-layout-item="timeline" data-layout-label="Coordinate Timeline"
+          data-layout-required="true">
           <div class="feed-header">
             <h3>Coordinate Timeline</h3>
             <div class="feed-header-right">
               <span class="tiny-meta" id="dayBadge">Today</span>
-              <button type="button" class="mini-btn" id="btnExpandTimeline" title="View Coordinate Timeline in full screen">⛶ Full</button>
-              <button class="mini-btn mini-btn-danger" id="btnClearTimeline" title="Delete all timeline coordinates for this view">Clear</button>
+              <button type="button" class="mini-btn" id="btnExpandTimeline"
+                title="View Coordinate Timeline in full screen">⛶ Full</button>
+              <button class="mini-btn mini-btn-danger" id="btnClearTimeline"
+                title="Delete all timeline coordinates for this view">Clear</button>
             </div>
           </div>
           <div class="timeline-feed" id="timelineFeed">
@@ -366,15 +372,9 @@
         </section>
       </aside>
 
-      <div
-        class="sidebar-resizer sidebar-resizer-left"
-        id="sidebarResizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Drag to resize left sidebar and map panel"
-        title="Drag to resize panel (Double-click to reset)"
-        tabindex="0"
-      >
+      <div class="sidebar-resizer sidebar-resizer-left" id="sidebarResizer" role="separator" aria-orientation="vertical"
+        aria-label="Drag to resize left sidebar and map panel" title="Drag to resize panel (Double-click to reset)"
+        tabindex="0">
         <span class="sidebar-resizer-grip" aria-hidden="true"></span>
       </div>
 
@@ -404,31 +404,22 @@
         </div>
       </section>
 
-      <div
-        class="sidebar-resizer sidebar-resizer-right"
-        id="rightSidebarResizer"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Drag to resize right sidebar and map panel"
-        title="Drag to resize panel (Double-click to reset)"
-        tabindex="0"
-      >
+      <div class="sidebar-resizer sidebar-resizer-right" id="rightSidebarResizer" role="separator"
+        aria-orientation="vertical" aria-label="Drag to resize right sidebar and map panel"
+        title="Drag to resize panel (Double-click to reset)" tabindex="0">
         <span class="sidebar-resizer-grip" aria-hidden="true"></span>
       </div>
 
       <!-- Right Sidebar Dropzone (Appears when widgets are moved Right or during Layout Edit) -->
-      <aside class="sidebar sidebar-right is-zone-empty" id="trackerRightSidebar" data-layout-zone="right" data-drop-hint="Drop cards here to keep them on the Right side"></aside>
+      <aside class="sidebar sidebar-right is-zone-empty" id="trackerRightSidebar" data-layout-zone="right"
+        data-drop-hint="Drop cards here to keep them on the Right side"></aside>
     </main>
   </div>
 
   <!-- Draggable 3D Animated Gyroscope Locate Orb -->
-  <button
-    type="button"
-    class="floating-locate-3d"
-    id="floatingLocateMeBtn"
+  <button type="button" class="floating-locate-3d" id="floatingLocateMeBtn"
     title="Drag anywhere • Click to center map on your exact location"
-    aria-label="Locate Me — Center map on my current location"
-  >
+    aria-label="Locate Me — Center map on my current location">
     <span class="locate-3d-halo" aria-hidden="true"></span>
     <span class="locate-3d-shine" aria-hidden="true"></span>
     <span class="locate-3d-gyro" aria-hidden="true">
@@ -446,12 +437,14 @@
   </div>
 
   <!-- 3D Animated Confirmation Modal (Delete / Clear / Logout) -->
-  <div class="confirm-modal-backdrop hidden" id="confirmToast" role="alertdialog" aria-modal="true" aria-labelledby="confirmToastTitle">
+  <div class="confirm-modal-backdrop hidden" id="confirmToast" role="alertdialog" aria-modal="true"
+    aria-labelledby="confirmToastTitle">
     <div class="confirm-modal-3d">
       <div class="confirm-modal-top">
         <div class="confirm-modal-title-row">
           <span class="confirm-3d-orb" id="confirmToastOrb" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
               <polyline points="3 6 5 6 21 6"></polyline>
               <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
               <path d="M10 11v6"></path>
@@ -504,7 +497,8 @@
     <div class="modal" style="width:410px;">
       <div class="settings-modal-head">
         <h3 id="profileModalTitle">Your Account Profile</h3>
-        <button type="button" class="layout-studio-close hidden" id="btnTopCloseProfileModal" aria-label="Close profile">✕</button>
+        <button type="button" class="layout-studio-close hidden" id="btnTopCloseProfileModal"
+          aria-label="Close profile">✕</button>
       </div>
       <p class="tiny-meta" id="profileModalSubtitle">View or customize your profile details and badge.</p>
       <div class="id-stack-box hidden" id="profileIdBadge"></div>
@@ -534,18 +528,30 @@
         <div class="modal-field">
           <span>Badge Color &amp; Gradients</span>
           <div class="color-swatches" id="profileColorSwatches">
-            <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb" title="Royal Blue"></button>
-            <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981" title="Emerald"></button>
-            <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b" title="Amber"></button>
-            <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899" title="Pink"></button>
-            <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6" title="Violet"></button>
-            <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4" title="Cyan"></button>
-            <button type="button" class="color-swatch" data-color="#ffffff" style="background:#ffffff;border-color:rgba(148,163,184,0.6);" title="White"></button>
-            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f97316, #ec4899)" style="background:linear-gradient(135deg, #f97316, #ec4899)" title="Sunset Gradient"></button>
-            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #06b6d4, #2563eb)" style="background:linear-gradient(135deg, #06b6d4, #2563eb)" title="Ocean Gradient"></button>
-            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #10b981, #3b82f6)" style="background:linear-gradient(135deg, #10b981, #3b82f6)" title="Aurora Gradient"></button>
-            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #8b5cf6, #ec4899)" style="background:linear-gradient(135deg, #8b5cf6, #ec4899)" title="Royal Gradient"></button>
-            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f59e0b, #ef4444)" style="background:linear-gradient(135deg, #f59e0b, #ef4444)" title="Solar Gradient"></button>
+            <button type="button" class="color-swatch selected" data-color="#2563eb" style="background:#2563eb"
+              title="Royal Blue"></button>
+            <button type="button" class="color-swatch" data-color="#10b981" style="background:#10b981"
+              title="Emerald"></button>
+            <button type="button" class="color-swatch" data-color="#f59e0b" style="background:#f59e0b"
+              title="Amber"></button>
+            <button type="button" class="color-swatch" data-color="#ec4899" style="background:#ec4899"
+              title="Pink"></button>
+            <button type="button" class="color-swatch" data-color="#8b5cf6" style="background:#8b5cf6"
+              title="Violet"></button>
+            <button type="button" class="color-swatch" data-color="#06b6d4" style="background:#06b6d4"
+              title="Cyan"></button>
+            <button type="button" class="color-swatch" data-color="#ffffff"
+              style="background:#ffffff;border-color:rgba(148,163,184,0.6);" title="White"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f97316, #ec4899)"
+              style="background:linear-gradient(135deg, #f97316, #ec4899)" title="Sunset Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #06b6d4, #2563eb)"
+              style="background:linear-gradient(135deg, #06b6d4, #2563eb)" title="Ocean Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #10b981, #3b82f6)"
+              style="background:linear-gradient(135deg, #10b981, #3b82f6)" title="Aurora Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #8b5cf6, #ec4899)"
+              style="background:linear-gradient(135deg, #8b5cf6, #ec4899)" title="Royal Gradient"></button>
+            <button type="button" class="color-swatch" data-color="linear-gradient(135deg, #f59e0b, #ef4444)"
+              style="background:linear-gradient(135deg, #f59e0b, #ef4444)" title="Solar Gradient"></button>
           </div>
           <div class="custom-color-bar">
             <div class="custom-pickers-group">
@@ -583,7 +589,8 @@
           <span>Enter Unique ID (e.g. BA-13BA01 or usr_...)</span>
           <input type="text" id="profileRestoreIdInput" placeholder="BA-13BA01 or usr_..." />
         </label>
-        <p class="tiny-meta" style="margin-top:8px;">Sign in with your Unique ID to restore your exact account, coordinates, pins, and full timeline.</p>
+        <p class="tiny-meta" style="margin-top:8px;">Sign in with your Unique ID to restore your exact account,
+          coordinates, pins, and full timeline.</p>
         <div class="modal-actions modal-actions-split">
           <button type="button" class="btn btn-primary" id="btnRestoreProfileById">Restore Account →</button>
         </div>
@@ -620,16 +627,20 @@
       <label class="modal-field">
         <span>Password</span>
         <div class="password-input-wrap">
-          <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password" autocomplete="current-password" />
-          <button type="button" class="btn-toggle-eye" id="btnToggleSiteAdminPwd" aria-label="Show password" title="Show password">
-            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-              <circle cx="12" cy="12" r="3"/>
+          <input type="password" id="siteAdminPasswordInput" placeholder="Enter Password"
+            autocomplete="current-password" />
+          <button type="button" class="btn-toggle-eye" id="btnToggleSiteAdminPwd" aria-label="Show password"
+            title="Show password">
+            <svg class="icon-eye-open" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
             </svg>
-            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
-              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
-              <line x1="1" y1="1" x2="23" y2="23"/>
+            <svg class="icon-eye-closed" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+              <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+              <line x1="1" y1="1" x2="23" y2="23" />
             </svg>
           </button>
         </div>
@@ -646,7 +657,8 @@
     <div class="modal" style="width:400px;">
       <div class="settings-modal-head">
         <h3>⚙ Tracker Settings</h3>
-        <button type="button" class="layout-studio-close" id="btnCloseTrackerSettings" aria-label="Close settings">✕</button>
+        <button type="button" class="layout-studio-close" id="btnCloseTrackerSettings"
+          aria-label="Close settings">✕</button>
       </div>
       <div class="settings-account-card" style="align-items:flex-start;">
         <div style="min-width:0;flex:1;">
@@ -681,8 +693,10 @@
             </div>
             <div class="settings-3d-actions">
               <button type="button" class="settings-3d-chip" id="btnSettings3dPulse">⚡ Sync Now</button>
-              <button type="button" class="settings-3d-step" id="btnSettings3dSlower" title="Decrease interval">−</button>
-              <button type="button" class="settings-3d-step" id="btnSettings3dFaster" title="Increase interval">+</button>
+              <button type="button" class="settings-3d-step" id="btnSettings3dSlower"
+                title="Decrease interval">−</button>
+              <button type="button" class="settings-3d-step" id="btnSettings3dFaster"
+                title="Increase interval">+</button>
             </div>
           </div>
         </div>
@@ -726,48 +740,63 @@
         <button type="button" class="btn btn-sm btn-ghost" id="btnSettingsResetLayout">↺ Reset Layout</button>
       </div>
       <div class="modal-actions modal-actions-split" style="justify-content:space-between;margin-top:14px;">
-        <button type="button" class="btn btn-sm btn-settings-danger hidden" id="btnSettingsDeleteProfile">🗑 Delete Profile</button>
-        <button type="button" class="btn btn-primary" id="btnSaveTrackerSettings" style="margin-left:auto;">Done</button>
+        <button type="button" class="btn btn-sm btn-settings-danger hidden" id="btnSettingsDeleteProfile">🗑 Delete
+          Profile</button>
+        <button type="button" class="btn btn-primary" id="btnSaveTrackerSettings"
+          style="margin-left:auto;">Done</button>
       </div>
     </div>
   </div>
 
-  <!-- Install App Instructions Modal (Fallback for browsers without native prompt) -->
+  <!-- Install / Download APK Modal -->
   <div class="modal-backdrop hidden" id="installHelpModal">
     <div class="modal">
       <h3>Install GeoTimeline App</h3>
       <p class="tiny-meta" style="margin-top:8px;line-height:1.5;">
-        <strong>Android / Chrome / Edge:</strong> Open the browser menu (⋮) and tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.<br/><br/>
-        <strong>iPhone / Safari:</strong> Tap the <strong>Share</strong> icon (□↑) at the bottom and choose <strong>Add to Home Screen</strong>.
+        Install the native <strong>Android APK</strong> to run GeoTimeline as a standalone Android app with 24/7 background GPS tracking (no Chrome background badge).
+      </p>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+        <a href="/downloads/GeoTimeline.apk" download="GeoTimeline.apk" class="btn btn-primary" id="btnDownloadTrackerApk" style="text-align:center;text-decoration:none;justify-content:center;">
+          ⬇ Download GeoTimeline.apk (Android)
+        </a>
+        <button type="button" class="btn btn-ghost hidden" id="btnTrackerWebInstall">⚡ Quick Web App Install</button>
+      </div>
+      <p class="tiny-meta" style="margin-top:12px;line-height:1.5;">
+        <strong>Android APK steps:</strong> Download above → open <strong>GeoTimeline.apk</strong> → tap <strong>Install</strong>.<br /><br />
+        <strong>iPhone / Safari:</strong> Tap <strong>Share</strong> (□↑) at the bottom and choose <strong>Add to Home Screen</strong>.
       </p>
       <div class="modal-actions">
-        <button class="btn btn-primary" id="btnCloseInstallModal">Got it</button>
+        <button class="btn btn-ghost" id="btnCloseInstallModal">Close</button>
       </div>
     </div>
   </div>
 
   <!-- Full-Screen Location Permission Gate -->
-  <div class="location-gate-backdrop hidden" id="locationPermissionGate" role="dialog" aria-modal="true" aria-labelledby="locationGateTitle">
+  <div class="location-gate-backdrop hidden" id="locationPermissionGate" role="dialog" aria-modal="true"
+    aria-labelledby="locationGateTitle">
     <div class="location-gate-card page-enter">
       <div class="location-gate-visual" aria-hidden="true">
         <span class="location-gate-pulse ring-1"></span>
         <span class="location-gate-pulse ring-2"></span>
         <div class="location-gate-pin">
-          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z"/>
-            <circle cx="12" cy="9.5" r="2.6"/>
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21s-7-6.2-7-11.5a7 7 0 1 1 14 0C19 14.8 12 21 12 21z" />
+            <circle cx="12" cy="9.5" r="2.6" />
           </svg>
         </div>
       </div>
       <div class="location-gate-badge">GPS Access Required</div>
       <h2 id="locationGateTitle">Allow Location to Continue</h2>
       <p class="location-gate-desc" id="locationGateDesc">
-        GeoTimeline needs your live device GPS location to track your exact coordinates, street area, and real-time map route.
+        GeoTimeline needs your live device GPS location to track your exact coordinates, street area, and real-time map
+        route.
       </p>
       <div class="location-gate-steps hidden" id="locationGateBlockedHelp">
         <strong>How to enable location access:</strong>
         <ul>
-          <li>Tap the <strong>Lock / Settings</strong> icon in your browser bar and set <strong>Location → Allow</strong>.</li>
+          <li>Tap the <strong>Lock / Settings</strong> icon in your browser bar and set <strong>Location →
+              Allow</strong>.</li>
           <li>Turn on <strong>Location / GPS</strong> in your phone quick settings.</li>
           <li>Then tap <strong>Allow Location Access</strong> below.</li>
         </ul>
@@ -779,10 +808,8 @@
     </div>
   </div>
 
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    crossorigin=""
-  ></script>
-  <script type="module" src="/app.js?v=60"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="/app.js?v=62"></script>
 </body>
+
 </html>

@@ -538,6 +538,7 @@ function initInstall() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    el('btnLandingWebInstall')?.classList.remove('hidden');
   });
 
   const handleInstall = async () => {
@@ -545,14 +546,21 @@ function initInstall() {
       showLandingToast('Running inside GeoTimeline Native App.');
       return;
     }
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
-      deferredPrompt = null;
-      return;
-    }
+    el('btnLandingWebInstall')?.classList.toggle('hidden', !deferredPrompt);
     el('landingInstallModal').classList.remove('hidden');
   };
+
+  el('btnLandingWebInstall')?.addEventListener('click', async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    el('btnLandingWebInstall')?.classList.add('hidden');
+    el('landingInstallModal').classList.add('hidden');
+  });
+  el('btnDownloadLandingApk')?.addEventListener('click', () => {
+    showLandingToast('Downloading GeoTimeline.apk… Open it after download to install.');
+  });
 
   el('landingInstallBtn')?.addEventListener('click', handleInstall);
   el('heroInstallBtn')?.addEventListener('click', handleInstall);

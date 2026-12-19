@@ -9,8 +9,8 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
-  <link rel="stylesheet" href="/styles.css?v=60" />
-  <link rel="stylesheet" href="/landing.css?v=60" />
+  <link rel="stylesheet" href="/styles.css?v=62" />
+  <link rel="stylesheet" href="/landing.css?v=62" />
   <script>
     function syncLandingCheckState() {
       try {
@@ -469,17 +469,25 @@
     </div>
   </div>
 
-  <!-- Install Help Modal -->
+  <!-- Install / Download APK Modal -->
   <div class="modal-backdrop hidden" id="landingInstallModal">
     <div class="modal">
-      <h3>Download &amp; Install GeoTimeline</h3>
+      <h3>Download &amp; Install GeoTimeline App</h3>
       <p class="tiny-meta" style="margin-top:8px;line-height:1.55;">
-        <strong>Chrome / Edge / Android:</strong> Open the browser menu (⋮) and choose <strong>Install
-          GeoTimeline</strong>.<br /><br />
-        <strong>iOS Safari:</strong> Tap <strong>Share</strong> (□↑) and select <strong>Add to Home Screen</strong>.
+        Install the native <strong>Android APK</strong> so GeoTimeline runs as a real standalone app with 24/7 background GPS tracking (without Chrome showing in the background).
+      </p>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+        <a href="/downloads/GeoTimeline.apk" download="GeoTimeline.apk" class="btn btn-primary" id="btnDownloadLandingApk" style="text-align:center;text-decoration:none;justify-content:center;">
+          ⬇ Download GeoTimeline.apk (Android)
+        </a>
+        <button type="button" class="btn btn-ghost hidden" id="btnLandingWebInstall">⚡ Quick Web App Install</button>
+      </div>
+      <p class="tiny-meta" style="margin-top:12px;line-height:1.5;">
+        <strong>Android APK steps:</strong> Tap Download above → open the downloaded <strong>GeoTimeline.apk</strong> file → tap <strong>Install</strong> (allow <em>Install unknown apps</em> if prompted).<br /><br />
+        <strong>iPhone / Safari:</strong> Tap <strong>Share</strong> (□↑) and choose <strong>Add to Home Screen</strong>.
       </p>
       <div class="modal-actions">
-        <button class="btn btn-primary" id="closeLandingInstall">Got it</button>
+        <button class="btn btn-ghost" id="closeLandingInstall">Close</button>
       </div>
     </div>
   </div>
@@ -505,7 +513,7 @@
     <button type="button" class="toast-close" id="toastCloseBtn" aria-label="Close message">×</button>
   </div>
 
-  <script type="module" src="/landing.js?v=60"></script>
+  <script type="module" src="/landing.js?v=62"></script>
 </body>
 
 </html>
